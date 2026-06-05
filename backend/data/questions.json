@@ -1,0 +1,266 @@
+[
+  {
+    "id": "math_g2_mul_001",
+    "mode": "小学二年级数学",
+    "grade": 2,
+    "subject": "math",
+    "title": "3个4是多少",
+    "knowledge_point": "乘法的意义",
+    "question": "小明有3盒彩笔，每盒4支，一共有多少支彩笔？",
+    "answer": "12",
+    "difficulty": "easy",
+    "teaching_goal": "让AI小同学理解乘法表示几个相同加数相加。",
+    "key_concepts": [
+      "每盒4支",
+      "一共有3盒",
+      "3个4相加",
+      "乘法表示重复加法"
+    ],
+    "misconceptions": [
+      {
+        "type": "加法误用",
+        "ai_student_line": "我觉得是3+4=7，因为题目里有3和4。这样对吗？"
+      },
+      {
+        "type": "因子含义混淆",
+        "ai_student_line": "3×4和4×3都等于12，那它们在这个故事里是不是完全一样？"
+      }
+    ],
+    "evaluation_focus": [
+      "是否能说明为什么不是3+4",
+      "是否能说明3个4相加的含义",
+      "是否能用简单语言解释乘法"
+    ]
+  },
+  {
+    "id": "math_g2_mul_002",
+    "mode": "小学二年级数学",
+    "grade": 2,
+    "subject": "math",
+    "title": "几组几个",
+    "knowledge_point": "几组几个",
+    "question": "操场上有4排同学，每排5人，一共有多少人？",
+    "answer": "20",
+    "difficulty": "easy",
+    "teaching_goal": "让AI小同学能看出题目里有4组，每组都是5人。",
+    "key_concepts": [
+      "每排5人",
+      "一共有4排",
+      "4组5人",
+      "可以写成4×5"
+    ],
+    "misconceptions": [
+      {
+        "type": "组数和每组数量混淆",
+        "ai_student_line": "我有点分不清，4是每排的人数，还是排数？"
+      },
+      {
+        "type": "只数一个组",
+        "ai_student_line": "每排有5人，那答案是不是5人？"
+      }
+    ],
+    "evaluation_focus": [
+      "是否能指出4排就是4组",
+      "是否能说明每组数量相同",
+      "是否能把4个5和乘法联系起来"
+    ]
+  },
+  {
+    "id": "math_g2_mul_003",
+    "mode": "小学二年级数学",
+    "grade": 2,
+    "subject": "math",
+    "title": "什么时候用乘法",
+    "knowledge_point": "乘法和加法的区别",
+    "question": "桌上有2个苹果和6个梨，一共有多少个水果？这道题适合用乘法吗？",
+    "answer": "8",
+    "difficulty": "easy",
+    "teaching_goal": "让AI小同学区分普通加法和相同加数重复相加。",
+    "key_concepts": [
+      "2个苹果",
+      "6个梨",
+      "两种数量不同",
+      "不是几个相同的数相加"
+    ],
+    "misconceptions": [
+      {
+        "type": "看到两个数就相乘",
+        "ai_student_line": "题目里有2和6，我能不能直接算2×6=12？"
+      },
+      {
+        "type": "忽略数量含义",
+        "ai_student_line": "加法和乘法都能算两个数，那我随便选一个可以吗？"
+      }
+    ],
+    "evaluation_focus": [
+      "是否能说明这题是2+6",
+      "是否能说明乘法需要相同加数",
+      "是否能用水果情境解释为什么不用乘法"
+    ]
+  },
+  {
+    "id": "math_g2_mul_004",
+    "mode": "小学二年级数学",
+    "grade": 2,
+    "subject": "math",
+    "title": "3×4和4×3的故事",
+    "knowledge_point": "乘法交换律在情境中的区别",
+    "question": "有3个盘子，每个盘子放4块饼干。这个故事可以怎样用乘法表示？和4个盘子每盘3块是同一个故事吗？",
+    "answer": "12",
+    "difficulty": "medium",
+    "teaching_goal": "让AI小同学理解3×4和4×3结果相同，但在具体故事里表示的组数和每组数量不同。",
+    "key_concepts": [
+      "3个盘子",
+      "每盘4块",
+      "3组4块",
+      "交换位置后故事含义会变"
+    ],
+    "misconceptions": [
+      {
+        "type": "只看结果相同",
+        "ai_student_line": "3×4和4×3都等于12，所以两个故事是不是完全一样？"
+      },
+      {
+        "type": "组数和每组数量互换",
+        "ai_student_line": "我说每盘3块，有4个盘子，也是在讲原来的题吧？"
+      }
+    ],
+    "evaluation_focus": [
+      "是否能说清3个盘子和每盘4块",
+      "是否能说明结果相同但故事不同",
+      "是否能用组数和每组数量解释"
+    ]
+  },
+  {
+    "id": "math_g2_mul_005",
+    "mode": "小学二年级数学",
+    "grade": 2,
+    "subject": "math",
+    "title": "买铅笔要多少钱",
+    "knowledge_point": "简单购物应用题",
+    "question": "一支铅笔2元，小红买了5支，一共要付多少元？",
+    "answer": "10",
+    "difficulty": "easy",
+    "teaching_goal": "让AI小同学理解单价相同、买多件时可以用乘法。",
+    "key_concepts": [
+      "每支2元",
+      "买了5支",
+      "5个2元相加",
+      "2×5表示总价"
+    ],
+    "misconceptions": [
+      {
+        "type": "单价和数量相加",
+        "ai_student_line": "我把2元和5支加起来，2+5=7元，可以吗？"
+      },
+      {
+        "type": "单位混淆",
+        "ai_student_line": "5支是钱吗？我不太懂为什么能和2元一起算。"
+      }
+    ],
+    "evaluation_focus": [
+      "是否能说明每支都要2元",
+      "是否能说明5支就是5个2元",
+      "是否能区分元和支的含义"
+    ]
+  },
+  {
+    "id": "math_g2_mul_006",
+    "mode": "小学二年级数学",
+    "grade": 2,
+    "subject": "math",
+    "title": "分组摆花",
+    "knowledge_point": "简单分组应用题",
+    "question": "老师把18朵花平均分成3组，每组有多少朵？",
+    "answer": "6",
+    "difficulty": "medium",
+    "teaching_goal": "让AI小同学理解平均分的含义，并能用乘法关系检查答案。",
+    "key_concepts": [
+      "18朵花",
+      "平均分成3组",
+      "每组同样多",
+      "3组每组6朵就是18朵"
+    ],
+    "misconceptions": [
+      {
+        "type": "平均分理解不清",
+        "ai_student_line": "我可以一组放10朵，一组放5朵，一组放3朵吗？反正也是18朵。"
+      },
+      {
+        "type": "用减法随便试",
+        "ai_student_line": "18-3=15，所以每组15朵，对不对？"
+      }
+    ],
+    "evaluation_focus": [
+      "是否能说明平均分就是每组同样多",
+      "是否能用3×6=18检查",
+      "是否能指出18-3不表示每组数量"
+    ]
+  },
+  {
+    "id": "math_g2_mul_007",
+    "mode": "小学二年级数学",
+    "grade": 2,
+    "subject": "math",
+    "title": "小猫的鱼是小狗的几倍",
+    "knowledge_point": "简单倍数问题",
+    "question": "小狗有3条鱼，小猫的鱼是小狗的4倍。小猫有多少条鱼？",
+    "answer": "12",
+    "difficulty": "medium",
+    "teaching_goal": "让AI小同学理解4倍表示有4个小狗那么多。",
+    "key_concepts": [
+      "小狗有3条",
+      "小猫是小狗的4倍",
+      "4个3条",
+      "3×4表示小猫的鱼"
+    ],
+    "misconceptions": [
+      {
+        "type": "倍数当加法",
+        "ai_student_line": "4倍是不是比小狗多4条，所以是3+4=7条？"
+      },
+      {
+        "type": "比较对象不清",
+        "ai_student_line": "我不明白4倍是跟谁比，是跟小狗比吗？"
+      }
+    ],
+    "evaluation_focus": [
+      "是否能说明4倍是4个3",
+      "是否能区分多4条和4倍",
+      "是否能说清比较对象是小狗的鱼"
+    ]
+  },
+  {
+    "id": "math_g2_mul_008",
+    "mode": "小学二年级数学",
+    "grade": 2,
+    "subject": "math",
+    "title": "先分组再加上",
+    "knowledge_point": "综合应用题",
+    "question": "书架上有4层书，每层放6本，旁边桌上还有3本。一共有多少本书？",
+    "answer": "27",
+    "difficulty": "challenge",
+    "teaching_goal": "让AI小同学理解先算相同组的总数，再加上额外的数量。",
+    "key_concepts": [
+      "4层书",
+      "每层6本",
+      "先算4个6本",
+      "再加桌上的3本"
+    ],
+    "misconceptions": [
+      {
+        "type": "所有数字一起相乘",
+        "ai_student_line": "题目里有4、6、3，我能不能算4×6×3？"
+      },
+      {
+        "type": "漏掉额外数量",
+        "ai_student_line": "我算4×6=24，本题是不是就结束了？"
+      }
+    ],
+    "evaluation_focus": [
+      "是否能先算4×6",
+      "是否能说明桌上3本不是一层书",
+      "是否能完整列出24+3"
+    ]
+  }
+]

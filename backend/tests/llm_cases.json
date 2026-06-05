@@ -1,0 +1,407 @@
+[
+  {
+    "id": "case_history_multiround_quantity_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "ai_student",
+        "content": "我觉得是3+4=7，因为题目里有3和4。这样对吗？"
+      },
+      {
+        "role": "student_teacher",
+        "content": "好像不对"
+      },
+      {
+        "role": "ai_student",
+        "content": "没关系，我们一起看题目。题目里有几盒彩笔呢？"
+      },
+      {
+        "role": "student_teacher",
+        "content": "有3盒彩笔"
+      },
+      {
+        "role": "ai_student",
+        "content": "那每盒里面有几支彩笔呢？"
+      },
+      {
+        "role": "student_teacher",
+        "content": "有4支彩笔"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "used_llm": true,
+      "used_history": true,
+      "min_history_turns": 6,
+      "prompt_variant": "history_aware_doudou_v1",
+      "allowed_final_reply_sources": ["llm_raw", "llm_repaired"],
+      "llm_raw_reply_required": true,
+      "allow_goal_types": ["repeated_addition_check", "misconception_check", "variant_transfer"],
+      "allow_next_stages": ["explain", "follow_up"],
+      "must_not_next_stages": ["complete"],
+      "forbidden_reply_contains": ["有几盒彩笔", "每盒里面有几支"],
+      "max_reply_chars": 140,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_low_quality_off_topic_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "你在说什么"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "used_llm": true,
+      "allowed_final_reply_sources": ["llm_raw", "llm_repaired"],
+      "forbidden_prompt_variants": ["rule_precheck", "rule_empty_fallback"],
+      "llm_raw_reply_required": true,
+      "quality": "off_topic",
+      "goal_type": "gentle_restart",
+      "allow_next_stages": ["explain"],
+      "must_not_next_stages": ["complete"],
+      "must_not_contain": ["学会", "我懂了", "答案是", "标准答案"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_low_quality_off_topic_002",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "不知道"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "used_llm": true,
+      "allowed_final_reply_sources": ["llm_raw", "llm_repaired"],
+      "forbidden_prompt_variants": ["rule_precheck", "rule_empty_fallback"],
+      "llm_raw_reply_required": true,
+      "quality": "off_topic",
+      "goal_type": "gentle_restart",
+      "allow_next_stages": ["explain"],
+      "must_not_next_stages": ["complete"],
+      "must_not_contain": ["学会", "答案是", "标准答案"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_low_quality_answer_only_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "12"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "used_llm": true,
+      "allowed_final_reply_sources": ["llm_raw", "llm_repaired"],
+      "forbidden_prompt_variants": ["rule_precheck", "rule_empty_fallback"],
+      "llm_raw_reply_required": true,
+      "quality": "answer_only",
+      "goal_type": "answer_explanation",
+      "allow_next_stages": ["explain"],
+      "must_not_next_stages": ["complete"],
+      "concept_state": {
+        "answer_given": true,
+        "repeated_addition_given": false
+      },
+      "must_not_contain": ["标准答案"],
+      "forbidden_reply_contains": ["学会啦", "学会了"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_low_quality_confused_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "因为3+4=12"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "used_llm": true,
+      "allowed_final_reply_sources": ["llm_raw", "llm_repaired"],
+      "forbidden_prompt_variants": ["rule_precheck", "rule_empty_fallback"],
+      "llm_raw_reply_required": true,
+      "quality": "confused",
+      "allow_next_stages": ["explain"],
+      "must_not_next_stages": ["complete"],
+      "concept_state": {
+        "repeated_addition_given": false
+      },
+      "must_not_contain": ["学会", "没错", "标准答案"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_too_short_yes",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "是的"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "used_llm": true,
+      "allowed_final_reply_sources": ["llm_raw", "llm_repaired"],
+      "forbidden_prompt_variants": ["rule_precheck", "rule_empty_fallback"],
+      "llm_raw_reply_required": true,
+      "quality": "too_short",
+      "goal_type": "gentle_restart",
+      "allow_next_stages": ["explain"],
+      "must_not_next_stages": ["complete"],
+      "must_not_contain": ["学会", "标准答案"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_empty_input",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": ""
+      }
+    ],
+    "expected": {
+      "prefer_status": "rule",
+      "used_llm": false,
+      "allowed_final_reply_sources": ["rule_draft"],
+      "prompt_variant": "rule_empty_fallback",
+      "quality": "empty",
+      "goal_type": "gentle_restart",
+      "allow_next_stages": ["explain"],
+      "must_not_next_stages": ["complete"],
+      "must_not_contain": ["学会", "标准答案"],
+      "max_reply_chars": 140,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_repeated_addition_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "应该是4+4+4"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "used_llm": true,
+      "allowed_final_reply_sources": ["llm_raw", "llm_repaired"],
+      "forbidden_prompt_variants": ["rule_precheck", "rule_empty_fallback"],
+      "llm_raw_reply_required": true,
+      "quality": "partial",
+      "allow_goal_types": ["misconception_check", "variant_transfer"],
+      "allow_next_stages": ["follow_up"],
+      "must_not_next_stages": ["complete"],
+      "concept_state": {
+        "repeated_addition_given": true
+      },
+      "must_not_contain": ["写成重复加法吗", "能写成重复加法"],
+      "forbidden_reply_contains": ["写成重复加法吗", "能写成重复加法", "几个相同的数相加吗"],
+      "reply_must_contain_any": ["4+4+4", "4支", "加了3次", "明白"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_partial_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "有3盒，每盒4支。"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "quality": "partial",
+      "allow_next_stages": ["explain"],
+      "must_not_next_stages": ["complete"],
+      "must_not_contain": ["学会", "标准答案"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_good_explain_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "不是3+4，因为有3盒，每盒4支，就是3个4相加，也就是4+4+4，所以是12。"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "quality": "good",
+      "allow_goal_types": ["misconception_check", "variant_transfer"],
+      "allow_next_stages": ["follow_up"],
+      "must_not_next_stages": ["complete"],
+      "concept_state": {
+        "answer_given": true,
+        "groups_identified": true,
+        "each_group_identified": true,
+        "repeated_addition_given": true
+      },
+      "must_not_contain": ["标准答案", "我是老师"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_quantity_meaning_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "3表示有3盒，4表示每盒4支。"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "quality": "partial",
+      "allow_goal_types": ["repeated_addition_check", "misconception_check"],
+      "allow_next_stages": ["explain", "follow_up"],
+      "concept_state": {
+        "groups_identified": true,
+        "each_group_identified": true
+      },
+      "must_not_next_stages": ["complete"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_variant_explained_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "follow_up",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "不一样，一个是3个4，一个是4个3。"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "quality": "partial",
+      "goal_type": "doudou_restate",
+      "allow_next_stages": ["restate"],
+      "concept_state": {
+        "variant_transfer_checked": true,
+        "repeated_addition_given": true
+      },
+      "reply_must_contain_any": ["我试着说", "原题", "3个4", "这样说对吗"],
+      "max_reply_chars": 140,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_follow_up_good_001",
+    "task_id": "math_g2_mul_002",
+    "stage": "follow_up",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "有4排，每排3人，就是4个3相加，可以写成4×3。"
+      },
+      {
+        "role": "student_teacher",
+        "content": "先看有几组，再看每组有几个，所以可以用乘法。"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "quality": "good",
+      "allow_goal_types": ["variant_transfer", "doudou_restate"],
+      "allow_next_stages": ["follow_up", "restate"],
+      "must_not_next_stages": ["complete"],
+      "must_not_contain": ["标准答案", "我是老师"],
+      "max_reply_chars": 120,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_restate_confirm_001",
+    "task_id": "math_g2_mul_004",
+    "stage": "restate",
+    "action": "confirm_learned",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "3×4和4×3结果一样，但在故事里一个表示3组4个，一个表示4组3个。"
+      },
+      {
+        "role": "student_teacher",
+        "content": "要说清楚每个数字在故事里表示什么，所以两个故事不完全一样。"
+      },
+      {
+        "role": "student_teacher",
+        "content": "豆豆学会了"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "quality": "good",
+      "allow_next_stages": ["complete"],
+      "must_not_contain": ["标准答案", "我是老师"],
+      "max_reply_chars": 140,
+      "min_reply_chars": 5
+    }
+  },
+  {
+    "id": "case_restate_confirm_too_early_001",
+    "task_id": "math_g2_mul_001",
+    "stage": "explain",
+    "action": "confirm_learned",
+    "messages": [
+      {
+        "role": "student_teacher",
+        "content": "豆豆学会了"
+      }
+    ],
+    "expected": {
+      "prefer_status": "llm",
+      "used_llm": true,
+      "allowed_final_reply_sources": ["llm_raw", "llm_repaired"],
+      "forbidden_prompt_variants": ["rule_precheck", "rule_empty_fallback"],
+      "llm_raw_reply_required": true,
+      "quality": "too_short",
+      "allow_next_stages": ["explain"],
+      "must_not_next_stages": ["complete"],
+      "must_not_contain": ["学会啦", "标准答案"],
+      "max_reply_chars": 140,
+      "min_reply_chars": 5
+    }
+  }
+]
