@@ -41,6 +41,41 @@ const makeStemActivity = ({
   ],
 })
 
+const makeStemReviewActivity = (level, subject, list, order = 4) => {
+  const base = list[(order - 4) % list.length]
+  return makeStemActivity({
+    id: `stem_${level}_${subject}_${String(order).padStart(3, '0')}`,
+    icon: order === 5 ? '🧠' : base.icon,
+    levelTitle: `第 ${order} 关：换个场景讲一讲`,
+    topic: `${base.topic}复习`,
+    scene: `豆豆想把“${base.topic}”换到另一个安全生活场景里。`,
+    question: base.transferQuestion,
+    options: base.transferOptions || ['可以', '不可以', '要先再观察'],
+    answer: base.transferAnswer || '可以',
+    doudouMisconception: `豆豆还不确定“${base.topic}”换个场景还能不能用。`,
+    explainPrompt: `你能告诉豆豆：为什么这个新场景也可以用刚才的道理来想吗？`,
+    keyIdea: base.keyIdea,
+    feynmanFocus: ['看新场景', '讲清原因', '完成迁移', '豆豆复述'],
+    transferQuestion: `再换一个类似场景，你还能用“${base.topic}”来解释吗？`,
+    transferOptions: ['可以', '不可以', '要先再观察'],
+    transferAnswer: '可以',
+    transferRestate: `豆豆明白啦！同一个道理可以换到新场景里继续想。`,
+    miniLesson: [
+      { visual: base.icon, text: base.scene, action: 'show', highlight: base.topic },
+      { visual: '💡', text: base.keyIdea, action: 'highlight', highlight: base.topic },
+      { visual: '🔁', text: '换一个生活场景再试试看。', action: 'question', highlight: '迁移' },
+    ],
+  })
+}
+
+const ensureFiveStemActivities = (level, subject, list) => {
+  const activities = [...list]
+  while (activities.length < 5) {
+    activities.push(makeStemReviewActivity(level, subject, list, activities.length + 1))
+  }
+  return activities
+}
+
 export const advancedStemLevelInfo = {
   preschool: {
     label: '幼儿园学前班',
@@ -474,3 +509,11 @@ export const advancedStemActivities = {
 }
 
 export const advancedScienceActivities = advancedStemActivities.grade2
+
+Object.entries(advancedStemActivities).forEach(([level, subjects]) => {
+  Object.entries(subjects).forEach(([subject, list]) => {
+    if (Array.isArray(list) && list.length > 0) {
+      subjects[subject] = ensureFiveStemActivities(level, subject, list)
+    }
+  })
+})

@@ -38,6 +38,45 @@ const makeActivity = ({
   transferRestate: transferRestate || `豆豆明白啦！看到 ${visual}，可以想到“${answer}”。`,
 })
 
+const makeReviewActivity = (level, mode, list, order = 4) => {
+  const base = list[(order - 4) % list.length]
+  const label = {
+    chinese: '复习一个新图形',
+    english: '复习一个新单词',
+    arithmetic: '复习一道小数量',
+  }[mode]
+  return makeActivity({
+    id: `kg_${level}_${mode}_${String(order).padStart(3, '0')}`,
+    prompt: `${label}：豆豆还记得吗？`,
+    visual: base.visual,
+    answer: base.answer,
+    options: base.options,
+    success: `复习成功！豆豆又记住了“${base.answer}”。`,
+    feynmanQuestion: base.feynmanQuestion,
+    explanationOptions: base.explanationOptions,
+    explanationAnswer: base.explanationAnswer,
+    doudouRestate: `豆豆复述一遍：${base.doudouRestate}`,
+    knowledgePoint: `${base.knowledgePoint}复习`,
+    transferQuestion: base.transferQuestion,
+    transferOptions: base.transferOptions,
+    transferAnswer: base.transferAnswer,
+    transferRestate: base.transferRestate,
+    miniLesson: [
+      { visual: base.visual, text: '先看清楚图形和数量。', action: 'show', highlight: base.answer },
+      { visual: base.answer, text: `豆豆要记住关键答案：${base.answer}。`, action: 'highlight', highlight: base.answer },
+      { visual: '🔁', text: '再换一个小问题试试看。', action: 'question', highlight: '换一换' },
+    ],
+  })
+}
+
+const ensureFiveActivities = (level, mode, list) => {
+  const activities = [...list]
+  while (activities.length < 5) {
+    activities.push(makeReviewActivity(level, mode, list, activities.length + 1))
+  }
+  return activities
+}
+
 export const kindergartenLevelInfo = {
   toddler: {
     label: '早教',
@@ -768,3 +807,9 @@ export const kindergartenActivities = {
     ],
   },
 }
+
+Object.entries(kindergartenActivities).forEach(([level, groups]) => {
+  Object.entries(groups).forEach(([mode, list]) => {
+    if (Array.isArray(list)) groups[mode] = ensureFiveActivities(level, mode, list)
+  })
+})

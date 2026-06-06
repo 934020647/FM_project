@@ -140,6 +140,16 @@ function AnimatedLesson({
   )
 }
 
+function NextStepHint({ text, mood = 'curious', onSpeak }) {
+  if (!text) return null
+  return (
+    <div className="next-step-hint">
+      <DoudouMascot mood={mood} speech={text} size="small" onSpeak={onSpeak ? () => onSpeak(text) : undefined} />
+      <span className="hint-arrow" aria-hidden="true">➜</span>
+    </div>
+  )
+}
+
 const defaultConceptState = {
   answer_given: false,
   groups_identified: false,
@@ -163,6 +173,7 @@ const mathLevelTitles = [
 function App() {
   const [view, setView] = useState('home')
   const [showDebugPanel, setShowDebugPanel] = useState(false)
+  const [showParentGuide, setShowParentGuide] = useState(false)
 
   const [health, setHealth] = useState(null)
   const [healthLoading, setHealthLoading] = useState(false)
@@ -201,8 +212,8 @@ function App() {
   const [showMiniLesson, setShowMiniLesson] = useState(false)
   const [miniLessonStep, setMiniLessonStep] = useState(0)
 
-  const [advancedLevel, setAdvancedLevel] = useState('grade2')
-  const [advancedSubject, setAdvancedSubject] = useState('math')
+  const [advancedLevel, setAdvancedLevel] = useState(null)
+  const [advancedSubject, setAdvancedSubject] = useState(null)
   const [modes, setModes] = useState([])
   const [tasks, setTasks] = useState([])
   const [taskLoading, setTaskLoading] = useState(false)
@@ -328,6 +339,15 @@ function App() {
     scienceDoudouReply,
   ])
 
+  useEffect(() => {
+    stopSpeaking()
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.abort()
+      speechRecognitionRef.current = null
+    }
+    setIsListening(false)
+  }, [view])
+
   const handleSpeak = (text, options = {}) => {
     setReadMessage('')
     const previousMood = mascotMood
@@ -354,7 +374,7 @@ function App() {
   const ReadButton = ({ text, label = '🔊' }) => (
     <span
       role="button"
-      tabIndex={readSupported ? 0 : -1}
+      tabIndex={0}
       className="read-button"
       onClick={(event) => {
         event.stopPropagation()
@@ -459,20 +479,16 @@ function App() {
   }
 
   const handleOpenAdvancedStem = async () => {
-    setAdvancedLevel('grade2')
-    setAdvancedSubject('math')
+    setAdvancedLevel(null)
+    setAdvancedSubject(null)
     resetScienceLoop()
     setView('advancedStem')
-    await loadMathTasks()
   }
 
   const handleSelectAdvancedLevel = async (level) => {
     setAdvancedLevel(level)
-    setAdvancedSubject('math')
+    setAdvancedSubject(null)
     resetScienceLoop()
-    if (level === 'grade2') {
-      await loadMathTasks()
-    }
   }
 
   const handleSelectAdvancedSubject = async (subject) => {
@@ -807,9 +823,14 @@ function App() {
     ].filter((item) => item && item.length >= 1)
     const lowerExplanation = explanation.toLowerCase()
     const matched = keywords.some((keyword) => lowerExplanation.includes(String(keyword).toLowerCase()))
+    const exampleHints = {
+      physics: '你可以说一说“光被谁挡住了”，或者“为什么会有影子”。',
+      chemistry: '你可以说一说“冰为什么会变成水”，或者“什么东西溶进水里了”。',
+      math: '你可以说一说“你是怎么数出来的”，或者“哪里表示一共有几组”。',
+    }
     if (explanation.length < 6 || !matched) {
       setMascotMood('thinking')
-      setScienceDoudouReply('豆豆还没完全听懂。你能用题目里的关键词，再说清楚一点吗？')
+      setScienceDoudouReply(`豆豆还没完全听懂。${exampleHints[advancedSubject] || '你能用题目里的关键词，再说清楚一点吗？'}`)
       return
     }
     setMascotMood('speaking')
@@ -995,12 +1016,18 @@ function App() {
       speechRecognitionRef.current?.stop()
       return
     }
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.abort()
+      speechRecognitionRef.current = null
+    }
 
     const recognition = new SpeechRecognition()
     speechRecognitionRef.current = recognition
     recognition.lang = 'zh-CN'
     recognition.interimResults = false
     recognition.maxAlternatives = 1
+    let heardText = false
+    let hadSpeechError = false
     recognition.onstart = () => {
       setIsListening(true)
       setSpeechMessage('正在听你说……')
@@ -1009,12 +1036,39 @@ function App() {
       const transcript = Array.from(event.results)
         .map((result) => result[0]?.transcript || '')
         .join('')
+        .trim()
+      if (!transcript) {
+        setSpeechMessage('没有听清楚，可以再说一次。')
+        return
+      }
+      heardText = true
       setChatInput((current) => `${current}${current ? ' ' : ''}${transcript}`.trim())
-      setSpeechMessage('已把你说的话放进输入框，可以修改后再发送。')
+      setSpeechMessage('已放进输入框，检查后再发送。')
     }
-    recognition.onerror = () => setSpeechMessage('没有听清楚，可以再试一次，或先用键盘输入。')
-    recognition.onend = () => setIsListening(false)
-    recognition.start()
+    recognition.onerror = (event) => {
+      hadSpeechError = true
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setSpeechMessage('需要允许麦克风权限，才能使用语音输入。')
+      } else if (event.error === 'no-speech') {
+        setSpeechMessage('没有听清楚，可以再说一次。')
+      } else {
+        setSpeechMessage('语音输入暂时失败，可以先用键盘输入。')
+      }
+    }
+    recognition.onend = () => {
+      setIsListening(false)
+      speechRecognitionRef.current = null
+      if (!heardText && !hadSpeechError) {
+        setSpeechMessage('没有听清楚，可以再说一次。')
+      }
+    }
+    try {
+      recognition.start()
+    } catch {
+      speechRecognitionRef.current = null
+      setIsListening(false)
+      setSpeechMessage('语音输入暂时没有启动，可以先用键盘输入。')
+    }
   }
 
   const handleGenerateReport = async () => {
@@ -1160,6 +1214,7 @@ function App() {
             <strong>已学会：{learningRecord.masteredKnowledgePoints} 个知识点</strong>
           </div>
           <p>答对 100 道题后，解锁专项思维测评。</p>
+          <NextStepHint text="下一步：继续选入口" mood="curious" onSpeak={handleSpeak} />
         </div>
         <button type="button" className={unlocked ? '' : 'secondary-button'} disabled={!unlocked}>
           {unlocked ? '查看专项思维测评' : '继续学习，积累记录'}
@@ -1252,12 +1307,14 @@ function App() {
       {!kindergartenLevel && (
         <>
           {renderDoudouTeacher({ mood: 'happy', bubble: '先选年龄阶段，再选学习内容。' })}
+          <NextStepHint text="下一步：先选年龄阶段" mood="curious" onSpeak={handleSpeak} />
           <div className="level-card-grid">
             {Object.entries(kindergartenLevelInfo).map(([level, info]) => (
               <button type="button" className="level-card" onClick={() => handleSelectKindergartenLevel(level)} key={level}>
                 <span aria-hidden="true">{info.emoji}</span>
                 <strong>{info.label}</strong>
                 <small>{info.subtitle}</small>
+                <small>适合当前阶段小朋友</small>
               </button>
             ))}
           </div>
@@ -1275,6 +1332,7 @@ function App() {
             <button type="button" className="secondary-button" onClick={() => setKindergartenLevel(null)}>重新选阶段</button>
           </div>
           {renderDoudouTeacher({ mood: 'happy', bubble: '今天我们一起玩什么？选一个小任务吧！' })}
+          <NextStepHint text="下一步：选想玩的内容" mood="happy" onSpeak={handleSpeak} />
           <div className="kindergarten-mode-grid">
             {Object.entries(kindergartenModeInfo).map(([mode, info]) => (
               <button type="button" className={`kindergarten-mode-card dialogue-entry ${mode}`} onClick={() => handleChooseKindergartenMode(mode)} key={mode}>
@@ -1322,6 +1380,7 @@ function App() {
           <button type="button" className="secondary-button" onClick={() => setView('kindergartenHome')}>返回启蒙选择</button>
           <div>
             <p className="stage">{levelInfo.label} · {modeInfo.title}</p>
+            <p className="breadcrumb-line">幼儿园启蒙 / {levelInfo.label} / {modeInfo.title}</p>
             <h1 id="kindergarten-activity-title">{activity.prompt} <ReadButton text={activity.prompt} /></h1>
           </div>
           <div className="kindergarten-score compact"><span>⭐ {kindergartenStars}</span></div>
@@ -1343,6 +1402,10 @@ function App() {
             speech={kindergartenFeedback?.companionLine || '我陪你一起看图，先选一个答案。'}
             onSpeak={() => handleSpeak(kindergartenFeedback?.companionLine || '我陪你一起看图，先选一个答案。')}
           />
+          {kindergartenStep === 'answer' && <NextStepHint text="下一步：点一个答案" mood="curious" onSpeak={handleSpeak} />}
+          {kindergartenStep === 'explain' && <NextStepHint text="下一步：说说为什么" mood="happy" onSpeak={handleSpeak} />}
+          {kindergartenStep === 'transfer' && <NextStepHint text="下一步：换一题试试" mood="thinking" onSpeak={handleSpeak} />}
+          {kindergartenStep === 'reward' && <NextStepHint text="下一步：领取小星星" mood="celebrating" onSpeak={handleSpeak} />}
 
           <div className="kindergarten-visual" aria-hidden="true">{activity.visual}</div>
           <button type="button" className="secondary-button" onClick={() => { setShowMiniLesson(true); setMiniLessonStep(0) }}>
@@ -1559,19 +1622,23 @@ function App() {
         </div>
 
         {!scienceSelectedActivity && (
-          <div className="science-grid">
-            {currentStemActivities.map((activity) => (
-              <article className="science-card science-level-card" key={activity.id}>
-                <span className="science-icon" aria-hidden="true">{activity.icon}</span>
-                <p className="stage">{activity.topic}</p>
-                <h3>{activity.levelTitle}</h3>
-                <p>{activity.scene} <ReadButton text={activity.scene} /></p>
-                <div className="task-meta">{activity.feynmanFocus.map((item) => <span key={item}>{item}</span>)}</div>
-                {completedScienceIds.includes(activity.id) && <p className="completed-badge">豆豆已经学过这一关</p>}
-                <button type="button" onClick={() => handleOpenScienceLevel(activity)}>进入这一关</button>
-              </article>
-            ))}
-          </div>
+          <>
+            <NextStepHint text="下一步：选一个关卡" mood="curious" onSpeak={handleSpeak} />
+            <div className="science-grid">
+              {currentStemActivities.map((activity) => (
+                <article className="science-card science-level-card" key={activity.id}>
+                  <span className="science-icon" aria-hidden="true">{activity.icon}</span>
+                  <p className="stage">{activity.topic}</p>
+                  <h3>{activity.levelTitle}</h3>
+                  <p>{activity.scene} <ReadButton text={activity.scene} /></p>
+                  <div className="task-meta">{activity.feynmanFocus.map((item) => <span key={item}>{item}</span>)}</div>
+                  <p className="encourage-text">可以看动画，再讲给豆豆听。</p>
+                  {completedScienceIds.includes(activity.id) && <p className="completed-badge">豆豆已经学过这一关</p>}
+                  <button type="button" onClick={() => handleOpenScienceLevel(activity)}>进入这一关</button>
+                </article>
+              ))}
+            </div>
+          </>
         )}
 
         {scienceSelectedActivity && (
@@ -1579,6 +1646,7 @@ function App() {
             <div className="science-detail-header">
               <span className="science-icon" aria-hidden="true">{scienceSelectedActivity.icon}</span>
               <div>
+                <p className="breadcrumb-line">学进阶数理 / {levelInfo.label} / {subjectInfo.title}</p>
                 <p className="stage">{scienceSelectedActivity.topic}</p>
                 <h3>{scienceSelectedActivity.levelTitle}</h3>
                 <p>{scienceSelectedActivity.scene} <ReadButton text={scienceSelectedActivity.scene} /></p>
@@ -1611,6 +1679,7 @@ function App() {
               <p>{scienceSelectedActivity.doudouMisconception}</p>
             </div>
             <div className="science-choice-card">
+              {scienceStage === 'choice' && <NextStepHint text="下一步：点一个答案" mood="curious" onSpeak={handleSpeak} />}
               <h4>{scienceSelectedActivity.question} <ReadButton text={scienceSelectedActivity.question} /></h4>
               <div className="science-options">
                 {scienceSelectedActivity.options.map((option) => (
@@ -1633,6 +1702,7 @@ function App() {
             </div>
             {scienceStage === 'explain' && (
               <div className="chat-input-area">
+                <NextStepHint text="下一步：说说为什么" mood="happy" onSpeak={handleSpeak} />
                 <h4>讲给豆豆听 <ReadButton text={scienceSelectedActivity.explainPrompt} /></h4>
                 <p>{scienceSelectedActivity.explainPrompt}</p>
                 <textarea value={scienceExplanation} onChange={(event) => setScienceExplanation(event.target.value)} placeholder="用一句自己的话告诉豆豆为什么……" rows="4" />
@@ -1653,6 +1723,7 @@ function App() {
             )}
             {scienceStage === 'transfer' && (
               <div className="science-choice-card transfer-panel">
+                <NextStepHint text="下一步：换一题试试" mood="thinking" onSpeak={handleSpeak} />
                 <h4>换一换应用 <ReadButton text={scienceSelectedActivity.transferQuestion} /></h4>
                 <p>{scienceSelectedActivity.transferQuestion}</p>
                 <div className="science-options">
@@ -1713,6 +1784,7 @@ function App() {
         </div>
         {taskLoading && <p className="loading-text">正在加载数学关卡...</p>}
         {taskError && <p className="result error">{taskError}</p>}
+        <NextStepHint text="下一步：选一个关卡" mood="curious" onSpeak={handleSpeak} />
         <div className="task-grid">
           {tasks.map((task, index) => (
             <article className="task-card" key={task.id}>
@@ -1723,6 +1795,7 @@ function App() {
               </div>
               <h3>{mathLevelTitles[index] || task.title}</h3>
               <p>{task.question} <ReadButton text={task.question} /></p>
+              <p className="encourage-text">支持动画讲解 · 讲题对话 · 小老师报告</p>
               <p className="encourage-text">你能把思路讲给豆豆听吗？</p>
               {completedTaskIds.includes(task.id) && <p className="completed-badge">已教会豆豆</p>}
               <button type="button" onClick={() => handleStartTask(task.id)} disabled={taskLoading}>开始讲给豆豆听</button>
@@ -1734,50 +1807,90 @@ function App() {
   }
 
   const renderAdvancedStemPage = () => {
-    const levelInfo = advancedStemLevelInfo[advancedLevel]
+    const levelInfo = advancedLevel ? advancedStemLevelInfo[advancedLevel] : null
+    const subjectInfo = advancedSubject ? advancedSubjectInfo[advancedSubject] : null
     return (
       <section className="advanced-stem-shell" aria-labelledby="advanced-stem-title">
         <div className="stem-hero">
           <button type="button" className="secondary-button" onClick={() => setView('home')}>返回首页</button>
-          {renderDoudouTeacher({ compact: true, mood: 'curious', bubble: '今天想探索哪一种数理思考？先选学习阶段吧。' })}
+          {renderDoudouTeacher({ compact: true, mood: 'curious', bubble: advancedLevel ? '选好年级啦！现在选一个想挑战的内容。' : '第一步，先选学习阶段。' })}
           <div>
             <p className="stage">学进阶数理</p>
             <h1 id="advanced-stem-title">学进阶数理</h1>
             <small>Advanced STEM Thinking</small>
+            <p className="breadcrumb-line">
+              我想学数理
+              {levelInfo ? ` / ${levelInfo.label}` : ''}
+              {subjectInfo ? ` / ${subjectInfo.label}` : ''}
+            </p>
             <p>用讲题的方法，学会数学、物理和化学里的思考方式。</p>
           </div>
         </div>
 
         {renderSpeechControls()}
 
-        <div className="level-card-grid">
-          {Object.entries(advancedStemLevelInfo).map(([level, info]) => (
-            <button type="button" className={advancedLevel === level ? 'level-card selected-level' : 'level-card'} onClick={() => handleSelectAdvancedLevel(level)} key={level}>
-              <span aria-hidden="true">{info.emoji}</span>
-              <strong>{info.label}</strong>
-              <small>{info.subtitle}</small>
-            </button>
-          ))}
-        </div>
+        {!advancedLevel && (
+          <section className="stem-step-panel" aria-labelledby="stem-level-step">
+            <div className="section-header compact-section-header">
+              <div>
+                <p className="stage">第一步</p>
+                <h2 id="stem-level-step">选学习阶段</h2>
+                <p>先告诉豆豆你现在想挑战哪个阶段。</p>
+              </div>
+            </div>
+            <NextStepHint text="下一步：选学习年级" mood="curious" onSpeak={handleSpeak} />
+            <div className="level-card-grid stem-level-grid">
+              {Object.entries(advancedStemLevelInfo).map(([level, info]) => (
+                <button type="button" className="level-card stem-step-card" onClick={() => handleSelectAdvancedLevel(level)} key={level}>
+                  <span aria-hidden="true">{info.emoji}</span>
+                  <strong>{info.label}</strong>
+                  <small>{info.subtitle}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
-        <div className="section-header compact-section-header">
-          <div>
-            <p className="stage">{levelInfo.emoji} 当前阶段</p>
-            <h2>{levelInfo.label}</h2>
-            <p>{levelInfo.subtitle}</p>
-          </div>
-        </div>
+        {advancedLevel && !advancedSubject && (
+          <section className="stem-step-panel" aria-labelledby="stem-subject-step">
+            <div className="section-header compact-section-header">
+              <div>
+                <p className="stage">第二步 · {levelInfo.emoji} {levelInfo.label}</p>
+                <h2 id="stem-subject-step">选想挑战的内容</h2>
+                <p>{levelInfo.subtitle}</p>
+              </div>
+              <button type="button" className="secondary-button" onClick={() => { setAdvancedLevel(null); setAdvancedSubject(null); resetScienceLoop() }}>重新选年级</button>
+            </div>
+            <NextStepHint text="下一步：选数学、物理或化学" mood="happy" onSpeak={handleSpeak} />
+            <div className="stem-subject-grid" role="tablist" aria-label="数理学科">
+              {Object.entries(advancedSubjectInfo).map(([id, info]) => (
+                <button type="button" className={`stem-subject-card ${id}`} onClick={() => handleSelectAdvancedSubject(id)} key={id}>
+                  <span aria-hidden="true">{id === 'math' ? '🧮' : id === 'physics' ? '🧲' : '🧪'}</span>
+                  <strong>{info.label}</strong>
+                  <small>{info.english}</small>
+                  <small>{info.description}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
-        <div className="stem-tabs" role="tablist" aria-label="数理学科">
-          {Object.entries(advancedSubjectInfo).map(([id, info]) => (
-            <button type="button" className={advancedSubject === id ? 'active-stem-tab' : 'secondary-button'} onClick={() => handleSelectAdvancedSubject(id)} key={id}>
-              <span>{info.label}</span>
-              <small>{info.english}</small>
-            </button>
-          ))}
-        </div>
-
-        {advancedSubject === 'math' ? renderMathStemTab() : renderRuleStemTab()}
+        {advancedLevel && advancedSubject && (
+          <section className="stem-step-panel" aria-labelledby="stem-task-step">
+            <div className="section-header compact-section-header">
+              <div>
+                <p className="stage">第三步 · {levelInfo.label} / {subjectInfo.label}</p>
+                <h2 id="stem-task-step">选一个关卡</h2>
+                <p>{subjectInfo.description}</p>
+              </div>
+              <div className="stem-back-actions">
+                <button type="button" className="secondary-button" onClick={() => { setAdvancedSubject(null); resetScienceLoop() }}>重新选学科</button>
+                <button type="button" className="secondary-button" onClick={() => { setAdvancedLevel(null); setAdvancedSubject(null); resetScienceLoop() }}>重新选年级</button>
+              </div>
+            </div>
+            {advancedSubject === 'math' ? renderMathStemTab() : renderRuleStemTab()}
+          </section>
+        )}
       </section>
     )
   }
@@ -1904,7 +2017,7 @@ function App() {
                 <div className="chat-input-actions">
                   {speechInputSupported ? (
                     <button type="button" className={isListening ? 'voice-button listening' : 'voice-button'} onClick={handleStartSpeechInput} disabled={chatLoading}>
-                      {isListening ? '正在听你说……' : '🎙️ 说给豆豆听'}
+                      {isListening ? '正在听你说……' : '🎤 说给豆豆听'}
                     </button>
                   ) : (
                     <span className="speech-fallback">当前浏览器暂不支持语音输入，可以先用键盘输入。</span>
@@ -1979,6 +2092,7 @@ function App() {
             <p>{report.parent_summary}</p>
           </details>
           <div className="recommendation-actions">
+            <NextStepHint text="下一步：推荐下一关" mood="happy" onSpeak={handleSpeak} />
             <button type="button" onClick={handleRecommendNextTask} disabled={recommendationLoading}>{recommendationLoading ? '推荐中...' : '推荐下一关'}</button>
           </div>
         </section>
@@ -2093,21 +2207,49 @@ function App() {
           <section className="hero-panel home-teacher-hero">
             <div className="home-teacher-stage">
               <p className="stage">本地学习版本</p>
-              {renderDoudouTeacher({ mood: 'happy', bubble: '今天想学什么？选一个，我们一起开始吧！' })}
+              {renderDoudouTeacher({ mood: 'happy', bubble: '先选一个入口，豆豆陪你一起学！' })}
+              <section className="value-guide-panel" aria-labelledby="value-guide-title">
+                <div>
+                  <p className="stage">费曼学习法</p>
+                  <h2 id="value-guide-title">豆豆老师怎么帮你学习？</h2>
+                  <p>不是直接告诉答案，而是让孩子讲给豆豆听，真正理解后再进入下一关。</p>
+                </div>
+                <div className="value-guide-grid">
+                  <article><span>👀</span><strong>① 看一看</strong><small>先看动画和题目</small></article>
+                  <article><span>🗣️</span><strong>② 讲一讲</strong><small>把想法讲给豆豆</small></article>
+                  <article><span>🔁</span><strong>③ 换一换</strong><small>新问题试试看</small></article>
+                </div>
+              </section>
               <div className="stage-choice-panel home-dialogue-panel" aria-label="学习阶段选择">
                 <button type="button" className="stage-choice-card dialogue-entry kindergarten-entry" onClick={handleOpenKindergarten}>
-                  <span aria-hidden="true">🎨 ⭐ 🍎</span>
+                  <span className="entry-decor entry-rainbow" aria-hidden="true">🌈</span>
+                  <span className="entry-decor entry-star" aria-hidden="true">⭐</span>
+                  <span className="entry-visual" aria-hidden="true">🌈 🧸 ⭐ 🍎</span>
+                  <span className="entry-bubble">点这里，我们先玩简单的！</span>
                   <strong>幼儿园启蒙</strong>
-                  <small>Kindergarten Starter</small>
-                  <small>看图点答案，再用一个小原因教会豆豆。</small>
+                  <small>认字、单词、加减法</small>
+                  <span className="entry-arrow">点这里 ➜</span>
                 </button>
                 <button type="button" className="stage-choice-card dialogue-entry math-entry" onClick={handleOpenAdvancedStem}>
-                  <span aria-hidden="true">🚀 🧪 🧲</span>
+                  <span className="entry-decor entry-magnifier" aria-hidden="true">🔍</span>
+                  <span className="entry-decor entry-planet" aria-hidden="true">🪐</span>
+                  <span className="entry-visual" aria-hidden="true">🧮 🔍 🧲 🧪</span>
+                  <span className="entry-bubble">点这里，来挑战小小科学家！</span>
                   <strong>我想学数理</strong>
-                  <small>STEM Thinking</small>
-                  <small>用讲题和小实验思考，学习数学、物理和化学。</small>
+                  <small>数学、物理、化学小挑战</small>
+                  <span className="entry-arrow">点这里 ➜</span>
                 </button>
               </div>
+              <section className="parent-guide-panel">
+                <button type="button" className="debug-toggle" onClick={() => setShowParentGuide((open) => !open)}>
+                  {showParentGuide ? '收起家长说明' : '给家长看的说明'}
+                </button>
+                {showParentGuide && (
+                  <p>
+                    豆豆老师基于费曼学习法：孩子不是只点答案，而是要讲原因、纠正豆豆误区、完成迁移小题。系统会记录孩子答对题数、认识的汉字和学会的知识点。
+                  </p>
+                )}
+              </section>
               {health && <p className="soft-note">后端连接正常，可以开始学习啦。</p>}
             </div>
           </section>
