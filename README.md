@@ -63,7 +63,7 @@
 
 - 全站儿童主界面改为中文主导，英文仅作为小字副标题保留，例如“幼儿园启蒙 / Kindergarten Starter”、“学进阶数理 / Advanced STEM Thinking”、“数学 / Math”、“物理 / Physics”、“化学 / Chemistry”。
 - 首页主入口改为“幼儿园启蒙”和“我想学数理”，不再以英文作为主按钮文案。
-- “北京大学测评”模块改为中文主导，显示“当前已答对：X / 100 题”，并保留合规说明：当前仅为原型展示，正式使用前需确认授权与合作边界，不代表真实合作、认证或授权。
+- 首页“测评”模块已替换为“个人学习记录”，记录本次会话内答对题数、认识汉字数和学会知识点数。
 - 幼儿园启蒙升级为本地规则版低龄费曼闭环：点答案、选原因、豆豆复述、获得星星。
 - 幼儿园题目数据新增 `feynmanQuestion`、`explanationOptions`、`explanationAnswer`、`doudouRestate` 字段。
 - 幼儿园只有进入 reward 阶段后才发星星和累计答对数；答错答案或答错原因时只给鼓励提示，不发星星。
@@ -75,7 +75,7 @@
 
 ### 本阶段真实点击测试路径
 
-1. 首页检查中文主导：打开 `http://localhost:5173`，确认“幼儿园启蒙”、“我想学数理”、“北京大学测评”、“当前已答对”均为中文主文案。
+1. 首页检查中文主导：打开 `http://localhost:5173`，确认“幼儿园启蒙”、“我想学数理”、“个人学习记录”、“已答对 / 已认识 / 已学会”均为中文主文案。
 2. 幼儿园费曼闭环：进入“幼儿园启蒙”→“学汉字”→点正确答案→进入“豆豆老师的小问题”→点正确原因→豆豆复述→领取小星星。
 3. 炸弹动画：幼儿园启蒙中用“仅测试：增加 5 颗星”解锁小游戏→进入“接住小星星”→拖动篮子→接到炸弹时出现卡通爆炸反馈和中文失败卡片。
 4. 学进阶数理中文化：首页进入“我想学数理”，确认页面标题“学进阶数理”，标签为“数学 / 物理 / 化学”。
@@ -987,7 +987,7 @@ window.SpeechRecognition || window.webkitSpeechRecognition
 7. 输入 `4+4+4` 后发送，确认 DeepSeek 正常回复。
 8. 如果当前浏览器支持 Web Speech API，点击语音按钮确认识别结果只填入输入框；如果不支持，确认显示兼容提示且页面不报错。
 
-## 本阶段更新：STEM 入口、拖拽小游戏与北大测评原型
+## 本阶段更新：STEM 入口、拖拽小游戏与个人学习记录原型
 
 ### 首页入口调整
 
@@ -1018,16 +1018,15 @@ Learn Advanced STEM → Math → Mathematical Thinking
 frontend/src/data/advancedScienceActivities.js
 ```
 
-### Peking University Assessment 原型
+### 个人学习记录原型
 
-首页开发调试面板上方新增 `Peking University Assessment` 原型模块：
+首页开发调试面板上方显示 `个人学习记录` 原型模块：
 
-- 显示 `Currently correct: X / 100 questions`；
+- 显示本次会话内 `已答对`、`已认识`、`已学会` 三个指标；
 - 幼儿园答对、物理/化学答对、Math 完成一个讲题挑战都会增加本地正确数；
-- 正确数达到 100 后显示 `Unlock special assessment`；
-- 点击后显示本地原型报告，包括 logical thinking、memory ability、expression ability、observation ability、STEM interest。
-
-重要说明：`Peking University Assessment` 当前只是产品原型展示模块，尚未连接真实大学合作、授权、认证或测评服务。正式使用前必须确认授权和合作边界。
+- 幼儿园汉字活动完成后会累计认识汉字数；
+- 完成带知识点的活动后会累计学会知识点数；
+- 记录只保存在前端本地 state，刷新页面后会清空，当前不接数据库。
 
 ### 拖拽版接住小星星
 
@@ -1043,11 +1042,377 @@ frontend/src/data/advancedScienceActivities.js
 ### 本阶段真实点击测试路径
 
 1. 首页确认 `Kindergarten启蒙 / I want to learn STEM` 两个入口。
-2. 首页确认 `Peking University Assessment` 在开发调试上方，并显示当前正确数。
+2. 首页确认 `个人学习记录` 在开发调试上方，并显示已答对、已认识、已学会。
 3. 进入 `I want to learn STEM`，确认 `Math / Physics / Chemistry` 三个标签。
 4. 在 Physics 和 Chemistry 中各完成一道本地互动题，确认正确数增加。
 5. 进入 Kindergarten启蒙，完成一道题，确认星星和正确数增加。
 6. 使用测试按钮增加 5 颗星，进入拖拽版小游戏，确认可拖动篮子、星星连续下落、炸弹出现、机会扣减。
 7. 进入 `Learn Advanced STEM → Math`，打开 Level 1，输入 `4+4+4`，确认 DeepSeek 正常回复。
 8. 展开调试面板，确认 `history_aware_doudou_v1`、`used_history`、`model_name` 仍可见。
+
+## 本阶段修复：本地运行链路与数学闭环回归
+
+本次排障优先恢复本地可访问状态，再回归验证“学进阶数理 → 数学”的原小学二年级讲题闭环。
+
+### localhost:5173 无法访问的根因
+
+本次检查发现前端关键文件和 `package.json` 脚本均正常，`npm run build` 也可以通过。`http://localhost:5173/` 无法访问的直接根因是本机没有正在监听 `5173` 端口的 Vite dev server；同时后端 `8000` 端口也没有运行中的 FastAPI 服务。
+
+修复方式是重新启动本地开发服务：
+
+```powershell
+cd E:\Research_project\AIIC\FM\backend
+.venv\Scripts\activate
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
+```
+
+```powershell
+cd E:\Research_project\AIIC\FM\frontend
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+启动后访问：
+
+```text
+http://localhost:5173/
+```
+
+如果 Windows PowerShell 中接口返回的中文看起来乱码，优先以浏览器页面渲染和 UTF-8 文件内容为准；本项目源码与 `PRODUCT PLAN.md` 当前按 UTF-8 读取正常。
+
+### 后端接口回归
+
+本次已验证：
+
+- `GET /api/health` 正常；
+- `GET /api/modes` 正常；
+- `GET /api/tasks?mode=math_grade_2` 返回 8 道数学题；
+- `POST /api/start_task` 可以进入指定数学任务；
+- `GET /api/llm/status` 正常读取 DeepSeek 配置，当前模型为 `deepseek-v4-pro`；
+- `POST /api/llm_chat` 可在数学讲题页真实返回豆豆回复。
+
+### 数学闭环回归路径
+
+真实浏览器点击路径：
+
+1. 打开 `http://localhost:5173/`。
+2. 点击 `我想学数理`。
+3. 确认进入 `学进阶数理`，默认显示 `数学 / Math`。
+4. 确认数学任务列表显示 8 道题。
+5. 点击第 1 关 `开始讲给豆豆听`。
+6. 在讲题页输入 `4+4+4` 并点击 `讲给豆豆听`。
+7. 确认 DeepSeek 返回豆豆追问。
+8. 展开 `开发调试`，确认：
+   - `used_llm=true`
+   - `model_name=deepseek-v4-pro`
+   - `prompt_variant=history_aware_doudou_v1`
+   - `used_history=true`
+9. 继续补充解释并点击 `豆豆学会啦！`。
+10. 点击 `生成小老师报告`，确认报告可见。
+11. 点击 `继续练习`，确认讲不清本练习区域可见。
+12. 点击 `推荐下一关`，确认推荐卡片可见。
+13. 点击 `开始下一关`，确认进入新数学任务卡片。
+
+### 其他功能回归路径
+
+幼儿园启蒙：
+
+1. 返回首页，进入 `幼儿园启蒙`。
+2. 进入 `学汉字`。
+3. 选择正确答案后，继续选择正确原因。
+4. 点击 `领取小星星`，确认星星增加。
+5. 使用本地测试按钮 `仅测试：增加 5 颗星` 解锁小游戏机会。
+6. 进入 `玩一次接住小星星`，确认星星、炸弹、篮子和爆炸结束状态可用。
+
+物理 / 化学：
+
+1. 返回 `学进阶数理`。
+2. 进入 `物理 / Physics`，完成第 1 关：选择正确答案、讲原因、点击 `豆豆学会啦`。
+3. 进入 `化学 / Chemistry`，完成第 1 关：选择正确答案、讲原因、点击 `豆豆学会啦`。
+4. 确认物理和化学闭环不会影响数学任务状态。
+
+### 回归测试命令
+
+后端 LLM 回归：
+
+```powershell
+cd E:\Research_project\AIIC\FM\backend
+python tests\run_llm_regression.py
+```
+
+验收目标：
+
+```text
+failed_cases=none
+empty_reply=0
+fallback=0
+```
+
+前端构建：
+
+```powershell
+cd E:\Research_project\AIIC\FM\frontend
+npm run build
+```
+
+验收目标：
+
+```text
+npm run build 成功
+frontend/dist/index.html 存在
+```
+
+## 本阶段更新：题库扩充、语音朗读、分龄 Level 与个人记录
+
+本阶段继续保持本地单页面开发，不新增数据库、登录、部署、React Router、UI 组件库或 Tailwind。后端数学 DeepSeek 闭环、报告、继续练习、推荐下一题、mock fallback 和调试面板均保留。
+
+### 幼儿园启蒙题库扩充
+
+幼儿园启蒙已按 4 个 Level 扩充：
+
+- `早教`
+- `幼儿园小班`
+- `幼儿园中班`
+- `幼儿园大班`
+
+每个 Level 包含 3 个模式：
+
+- `学汉字`
+- `学英文单词`
+- `学加减法`
+
+每个模式 3 道题，总计：
+
+```text
+4 个 Level × 3 个模式 × 3 道题 = 36 道本地启蒙题
+```
+
+数据位置：
+
+```text
+frontend/src/data/kindergartenActivities.js
+```
+
+### 数理进阶分龄 Level
+
+数理进阶已按 3 个 Level 展示：
+
+- `幼儿园学前班`
+- `小学一年级`
+- `小学二年级`
+
+每个 Level 保留数学、物理、化学三个方向。幼儿园学前班和小学一年级使用前端规则版小闭环；小学二年级数学继续使用后端 8 道结构化数学题和 DeepSeek 讲题闭环。
+
+数据位置：
+
+```text
+frontend/src/data/advancedScienceActivities.js
+```
+
+### 语音朗读
+
+本阶段只实现浏览器侧文字朗读，不做后端 TTS，不调用语音模型，不上传音频。
+
+实现方式：
+
+```javascript
+window.speechSynthesis
+SpeechSynthesisUtterance
+```
+
+能力说明：
+
+- 题目旁边有 `🔊` 朗读按钮；
+- 选项旁边有 `🔊` 朗读按钮；
+- 费曼解释问题、解释选项、豆豆复述和奖励反馈旁边有 `🔊` 朗读按钮；
+- 页面提供 `自动朗读：开 / 关` 切换；
+- 进入新题、切换讲解步骤、出现反馈时，会在支持的浏览器中自动读一遍；
+- 如果浏览器不支持 Web Speech Synthesis，会显示本机不支持提示。
+
+代码位置：
+
+```text
+frontend/src/utils/speech.js
+frontend/src/App.jsx
+```
+
+### 低龄动画式讲解
+
+幼儿园启蒙题目增加 `看动画讲解` 入口，用卡通豆豆、图形和分步短句模拟动画视频式讲解。当前是前端本地分步互动，不是真实视频流，也不调用后端模型。
+
+实现位置：
+
+```text
+frontend/src/data/kindergartenActivities.js -> miniLesson
+frontend/src/App.jsx -> miniLessonStep / showMiniLesson
+frontend/src/App.css -> mini-lesson 样式
+```
+
+### 个人学习记录
+
+首页原测评模块已替换为 `个人学习记录`：
+
+- `已答对`：完成幼儿园、物理/化学或数学任务后增加；
+- `已认识`：完成幼儿园汉字活动后增加；
+- `已学会`：完成带知识点的活动后增加；
+- 当前只使用 React 本地 state，刷新页面会清空；
+- 当前不接数据库，不做账号体系。
+
+### 真实浏览器点击测试路径
+
+1. 打开 `http://localhost:5173/`，确认首页显示 `幼儿园启蒙`、`我想学数理` 和 `个人学习记录`。
+2. 进入 `幼儿园启蒙`，确认有 `早教 / 幼儿园小班 / 幼儿园中班 / 幼儿园大班`。
+3. 选择一个幼儿园 Level，进入 `学汉字`，确认题目和选项旁边有 `🔊`。
+4. 点击 `看动画讲解`，确认可以分步查看卡通讲解。
+5. 完成一道幼儿园题，确认星星和个人学习记录增加。
+6. 使用 `仅测试：增加 5 颗星`，确认小游戏机会增加，进入 `接住小星星` 小游戏。
+7. 返回首页进入 `我想学数理`，确认有 `幼儿园学前班 / 小学一年级 / 小学二年级`。
+8. 切换物理或化学，完成一道前端规则版小闭环。
+9. 切换到 `小学二年级 · 数学`，确认后端 8 道数学题仍可进入 DeepSeek 讲题闭环。
+10. 展开开发调试面板，确认 `model_name`、`used_history`、`prompt_variant=history_aware_doudou_v1` 仍可见。
+
+## 本阶段更新：前端轻量动画讲解与动态豆豆
+
+本阶段实现的是前端轻量动画讲解，不是真实视频生成，不生成视频文件，也不调用 AI 视频生成模型。动画体验基于 React state、CSS animation、emoji/CSS 卡通形象和浏览器 Web Speech Synthesis。
+
+### DoudouMascot 动态卡通人物
+
+`DoudouMascot` 定义在：
+
+```text
+frontend/src/App.jsx
+```
+
+支持状态：
+
+```text
+idle / thinking / happy / confused / speaking / celebrating / oops / curious
+```
+
+卡通形象由 CSS 圆形脸、小手、耳朵、气泡、表情和状态动画组成，不依赖外部图片素材。主要样式位置：
+
+```text
+frontend/src/App.css -> .doudou-mascot / .doudou-face / .doudou-speech-bubble
+```
+
+### AnimatedLesson 分步动画讲解
+
+`AnimatedLesson` 定义在：
+
+```text
+frontend/src/App.jsx
+```
+
+每一步包含：
+
+```javascript
+{
+  visual: "☀️",
+  text: "这是太阳。",
+  highlight: "太阳",
+  action: "show" | "compare" | "count" | "transform" | "question"
+}
+```
+
+能力：
+
+- 显示动态豆豆；
+- 显示大图形或符号；
+- 支持上一步、下一步、再听一遍；
+- 支持进度点；
+- 支持自动朗读；
+- 使用 CSS 实现淡入、放大、计数、对比、转换和高亮动画。
+
+### 幼儿园低龄版费曼闭环
+
+幼儿园流程升级为：
+
+```text
+看一看 → 选一选 → 说原因 → 豆豆复述 → 换一换 → 领星星
+```
+
+变化：
+
+- `看动画讲解` 接入 `AnimatedLesson`；
+- 答错答案或原因时会提示再看动画；
+- 新增 `transfer` 迁移环节；
+- 迁移答对后才显示 `领取小星星`；
+- 只有完整完成闭环才增加星星和个人学习记录。
+
+迁移字段由题库 helper 自动补齐：
+
+```text
+frontend/src/data/kindergartenActivities.js -> transferQuestion / transferOptions / transferAnswer / transferRestate
+```
+
+### 物理/化学动画费曼闭环
+
+物理/化学流程升级为：
+
+```text
+看现象 → 看动画讲解 → 选答案 → 讲原因 → 豆豆复述 → 迁移应用 → 小结
+```
+
+变化：
+
+- 物理/化学题目卡片增加 `看动画讲解`；
+- 解释太短或没有命中关键词时，豆豆会提示再说清楚；
+- 豆豆复述后必须完成迁移问题；
+- 迁移答对后才生成小结并更新个人学习记录。
+
+相关数据和默认动画字段位置：
+
+```text
+frontend/src/data/advancedScienceActivities.js -> miniLesson / transferQuestion / transferOptions / transferAnswer
+```
+
+### 数学 AI 版动画辅助
+
+小学二年级数学 DeepSeek 主闭环不变：
+
+```text
+讲答案 → 讲原因 → 纠正误区 → 豆豆复述 → 报告与推荐
+```
+
+本阶段只增加动画辅助讲解，不替代 DeepSeek。Level 1 固定动画说明：
+
+```text
+3 盒彩笔 → 每盒 4 支 → 4+4+4 → 不是 3+4
+```
+
+代码位置：
+
+```text
+frontend/src/App.jsx -> MATH_LEVEL_ONE_ANIMATION
+```
+
+### 朗读与卡通联动
+
+`speakText()` 已支持：
+
+```javascript
+onStart / onEnd / onError
+```
+
+当朗读开始时，豆豆进入 `speaking` 状态；朗读结束或失败后恢复之前状态。等待 DeepSeek 回复时，数学讲题页豆豆进入 `thinking` 状态；完成闭环时进入 `celebrating` 状态。
+
+代码位置：
+
+```text
+frontend/src/utils/speech.js
+frontend/src/App.jsx -> handleSpeak()
+```
+
+### 本阶段真实点击测试路径
+
+1. 首页确认动态豆豆和两个学习入口。
+2. 幼儿园启蒙进入任意 Level，点击 `看动画讲解`，确认分步动画、进度点、朗读按钮可用。
+3. 幼儿园完成答案、原因、豆豆复述、迁移问题后，确认最后才出现并领取小星星。
+4. 进入数理进阶物理第 1 关，点击 `看动画讲解`，完成选择、讲原因、迁移题、小结。
+5. 进入数理进阶化学第 1 关，重复动画费曼闭环。
+6. 进入小学二年级数学 Level 1，点击 `看动画讲解`，确认 `3盒 / 每盒4支 / 4+4+4 / 不是3+4` 动画辅助可见。
+7. 数学输入 `4+4+4`，确认 DeepSeek 正常回复，报告、继续练习、推荐下一题仍可用。
+8. 点击任意 `🔊`，确认朗读可用或降级提示正常，豆豆进入 speaking 状态。
+9. 小游戏仍可进入，炸弹爆炸和结算仍可用。
+
+当前仍不做 AI 视频生成、数据库、登录、部署、后端 TTS 或后端语音识别。
 

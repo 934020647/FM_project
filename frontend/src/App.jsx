@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   API_BASE_URL,
   checkHealth,
   clearUnclearBook,
-  getNextTask,
-  getUnclearBook,
-  getModes,
-  getTasks,
   getLlmStatus,
+  getModes,
+  getNextTask,
+  getTasks,
+  getUnclearBook,
   llmChat,
   llmEvaluate,
   pingLlm,
@@ -15,13 +15,130 @@ import {
 } from './api/client'
 import {
   kindergartenActivities,
+  kindergartenLevelInfo,
   kindergartenModeInfo,
 } from './data/kindergartenActivities'
-import { advancedScienceActivities } from './data/advancedScienceActivities'
+import {
+  advancedStemActivities,
+  advancedStemLevelInfo,
+  advancedSubjectInfo,
+} from './data/advancedScienceActivities'
+import {
+  isSpeechSynthesisSupported,
+  speakText,
+  stopSpeaking,
+} from './utils/speech'
 import './App.css'
 
 const STAR_GAME_DURATION = 15
-const ASSESSMENT_UNLOCK_COUNT = 100
+const RECORD_UNLOCK_COUNT = 100
+const MATH_MODE = 'math_grade_2'
+const MATH_LEVEL_ONE_ANIMATION = [
+  { visual: '📦📦📦', text: '这里有 3 盒彩笔。', highlight: '3 盒', action: 'show' },
+  { visual: '🖍️🖍️🖍️🖍️', text: '每盒里面有 4 支。', highlight: '每盒 4 支', action: 'count' },
+  { visual: '4 + 4 + 4', text: '所以要把 4 加 3 次。', highlight: '4+4+4', action: 'count' },
+  { visual: '不是 3 + 4', text: '3 表示盒数，4 表示每盒数量，不能直接相加。', highlight: '不是 3+4', action: 'compare' },
+]
+
+const mascotFaces = {
+  idle: '😊',
+  thinking: '🤔',
+  happy: '😄',
+  confused: '😕',
+  speaking: '😮',
+  celebrating: '🤩',
+  oops: '😵',
+  curious: '🧒',
+}
+
+function DoudouMascot({
+  mood = 'idle',
+  speech = '',
+  size = 'medium',
+  showSpeech = true,
+  onSpeak,
+}) {
+  return (
+    <div className={`doudou-mascot ${mood} ${size}`}>
+      <div className="doudou-body" aria-hidden="true">
+        <span className="doudou-ear left" />
+        <span className="doudou-ear right" />
+        <div className="doudou-face">
+          <span className="doudou-eyes">{mascotFaces[mood] || mascotFaces.idle}</span>
+          <span className="doudou-mouth" />
+        </div>
+        <span className="doudou-hand left" />
+        <span className="doudou-hand right" />
+        {mood === 'thinking' && <span className="doudou-thinking-dots">...</span>}
+        {mood === 'happy' || mood === 'celebrating' ? <span className="doudou-happy-stars">⭐ ✨</span> : null}
+        {mood === 'confused' && <span className="doudou-question">?</span>}
+      </div>
+      {showSpeech && speech && (
+        <div className="doudou-speech-bubble">
+          <span>{speech}</span>
+          {onSpeak && <button type="button" className="tiny-read-button" onClick={onSpeak}>🔊</button>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AnimatedLesson({
+  lessonSteps = [],
+  title = '豆豆老师动画讲解',
+  stepIndex = 0,
+  onStepChange,
+  onClose,
+  autoReadEnabled,
+  onSpeak,
+}) {
+  if (!lessonSteps.length) return null
+  const step = lessonSteps[stepIndex] || lessonSteps[0]
+  const isLast = stepIndex >= lessonSteps.length - 1
+  const goToStep = (next) => {
+    const bounded = Math.max(0, Math.min(next, lessonSteps.length - 1))
+    onStepChange(bounded)
+    if (autoReadEnabled) onSpeak?.(lessonSteps[bounded]?.text, { silentUnsupported: true })
+  }
+
+  return (
+    <div className="animated-lesson-panel" aria-label={title}>
+      <div className="animated-lesson-header">
+        <div>
+          <p className="stage">动画讲解</p>
+          <h3>{title}</h3>
+        </div>
+        <button type="button" className="secondary-button" onClick={onClose}>先不看</button>
+      </div>
+      <div className={`animated-lesson-stage action-${step.action || 'show'}`}>
+        <DoudouMascot mood={isLast ? 'celebrating' : 'speaking'} speech={step.text} size="small" onSpeak={() => onSpeak?.(step.text)} />
+        <div className="animated-visual-wrap">
+          <div className="animated-main-visual">{step.visual}</div>
+          {step.highlight && <div className="animated-highlight">{step.highlight}</div>}
+        </div>
+      </div>
+      <p className="animated-lesson-text">{step.text}</p>
+      <div className="lesson-progress-dots">
+        {lessonSteps.map((item, index) => (
+          <button
+            type="button"
+            aria-label={`第 ${index + 1} 步`}
+            className={index === stepIndex ? 'active-dot' : ''}
+            onClick={() => goToStep(index)}
+            key={`${item.text}-${index}`}
+          />
+        ))}
+      </div>
+      <div className="chat-actions">
+        <button type="button" className="secondary-button" onClick={() => goToStep(stepIndex - 1)} disabled={stepIndex === 0}>上一步</button>
+        <button type="button" onClick={() => onSpeak?.(step.text)}>再听一遍</button>
+        <button type="button" onClick={() => (isLast ? onClose() : goToStep(stepIndex + 1))}>
+          {isLast ? '我们回去试一试吧！' : '下一步'}
+        </button>
+      </div>
+    </div>
+  )
+}
 
 const defaultConceptState = {
   answer_given: false,
@@ -33,23 +150,23 @@ const defaultConceptState = {
 }
 
 const mathLevelTitles = [
-  '帮豆豆分清“3 个 4”',
-  '几组几个',
-  '什么时候用乘法',
-  '3×4 和 4×3 的故事',
-  '买文具的小问题',
-  '分组小挑战',
-  '几倍的秘密',
-  '综合思考关',
+  '第 1 关：帮豆豆分清“3 个 4”',
+  '第 2 关：几组几个',
+  '第 3 关：什么时候用乘法',
+  '第 4 关：3×4 和 4×3 的故事',
+  '第 5 关：买文具的小问题',
+  '第 6 关：分组小挑战',
+  '第 7 关：几倍的秘密',
+  '第 8 关：综合思考关',
 ]
 
 function App() {
   const [view, setView] = useState('home')
+  const [showDebugPanel, setShowDebugPanel] = useState(false)
+
   const [health, setHealth] = useState(null)
   const [healthLoading, setHealthLoading] = useState(false)
   const [healthError, setHealthError] = useState('')
-
-  const [showDebugPanel, setShowDebugPanel] = useState(false)
   const [llmStatus, setLlmStatus] = useState(null)
   const [llmStatusLoading, setLlmStatusLoading] = useState(false)
   const [llmStatusError, setLlmStatusError] = useState('')
@@ -57,16 +174,57 @@ function App() {
   const [llmPingLoading, setLlmPingLoading] = useState(false)
   const [llmPingError, setLlmPingError] = useState('')
 
+  const [autoReadEnabled, setAutoReadEnabled] = useState(true)
+  const [readSupported, setReadSupported] = useState(false)
+  const [readMessage, setReadMessage] = useState('')
+  const [mascotMood, setMascotMood] = useState('idle')
+  const lastAutoReadRef = useRef('')
+
+  const [learningRecord, setLearningRecord] = useState({
+    correctAnswers: 0,
+    recognizedChineseChars: 0,
+    masteredKnowledgePoints: 0,
+  })
+
+  const [kindergartenLevel, setKindergartenLevel] = useState(null)
+  const [kindergartenMode, setKindergartenMode] = useState(null)
+  const [kindergartenIndex, setKindergartenIndex] = useState(0)
+  const [kindergartenStep, setKindergartenStep] = useState('answer')
+  const [kindergartenFeedback, setKindergartenFeedback] = useState(null)
+  const [kindergartenExplanationFeedback, setKindergartenExplanationFeedback] = useState(null)
+  const [kindergartenTransferFeedback, setKindergartenTransferFeedback] = useState(null)
+  const [kindergartenStars, setKindergartenStars] = useState(0)
+  const [kindergartenCorrect, setKindergartenCorrect] = useState(0)
+  const [kindergartenRewardedActivityId, setKindergartenRewardedActivityId] = useState(null)
+  const [completedKindergartenIds, setCompletedKindergartenIds] = useState([])
+  const [gameTickets, setGameTickets] = useState(0)
+  const [showMiniLesson, setShowMiniLesson] = useState(false)
+  const [miniLessonStep, setMiniLessonStep] = useState(0)
+
+  const [advancedLevel, setAdvancedLevel] = useState('grade2')
   const [advancedSubject, setAdvancedSubject] = useState('math')
   const [modes, setModes] = useState([])
-  const [selectedMode] = useState('math_grade_2')
   const [tasks, setTasks] = useState([])
   const [taskLoading, setTaskLoading] = useState(false)
   const [taskError, setTaskError] = useState('')
+
+  const [scienceSelectedActivity, setScienceSelectedActivity] = useState(null)
+  const [scienceStage, setScienceStage] = useState('choice')
+  const [scienceSelectedAnswer, setScienceSelectedAnswer] = useState('')
+  const [scienceFeedback, setScienceFeedback] = useState(null)
+  const [scienceExplanation, setScienceExplanation] = useState('')
+  const [scienceDoudouReply, setScienceDoudouReply] = useState('')
+  const [scienceTransferFeedback, setScienceTransferFeedback] = useState(null)
+  const [showScienceLesson, setShowScienceLesson] = useState(false)
+  const [scienceLessonStep, setScienceLessonStep] = useState(0)
+  const [scienceSummary, setScienceSummary] = useState(null)
+  const [completedScienceIds, setCompletedScienceIds] = useState([])
+
   const [completedTaskIds, setCompletedTaskIds] = useState([])
   const [stars, setStars] = useState(0)
-
   const [selectedTask, setSelectedTask] = useState(null)
+  const [showMathLesson, setShowMathLesson] = useState(false)
+  const [mathLessonStep, setMathLessonStep] = useState(0)
   const [chatMessages, setChatMessages] = useState([])
   const [chatInput, setChatInput] = useState('')
   const [chatStage, setChatStage] = useState('explain')
@@ -89,64 +247,141 @@ function App() {
   const [recommendationLoading, setRecommendationLoading] = useState(false)
   const [recommendationError, setRecommendationError] = useState('')
 
-  const [kindergartenMode, setKindergartenMode] = useState(null)
-  const [kindergartenIndex, setKindergartenIndex] = useState(0)
-  const [kindergartenStep, setKindergartenStep] = useState('answer')
-  const [kindergartenFeedback, setKindergartenFeedback] = useState(null)
-  const [kindergartenExplanationFeedback, setKindergartenExplanationFeedback] = useState(null)
-  const [kindergartenRewardedActivityId, setKindergartenRewardedActivityId] = useState(null)
-  const [kindergartenStars, setKindergartenStars] = useState(0)
-  const [kindergartenCorrect, setKindergartenCorrect] = useState(0)
-  const [gameTickets, setGameTickets] = useState(0)
-
-  const [scienceSelectedActivity, setScienceSelectedActivity] = useState(null)
-  const [scienceStage, setScienceStage] = useState('select')
-  const [scienceSelectedAnswer, setScienceSelectedAnswer] = useState('')
-  const [scienceFeedback, setScienceFeedback] = useState(null)
-  const [scienceExplanation, setScienceExplanation] = useState('')
-  const [scienceDoudouReply, setScienceDoudouReply] = useState('')
-  const [scienceSummary, setScienceSummary] = useState(null)
-  const [completedScienceIds, setCompletedScienceIds] = useState([])
-
-  const [correctAnswerCount, setCorrectAnswerCount] = useState(0)
-  const [showAssessmentReport, setShowAssessmentReport] = useState(false)
+  const [speechInputSupported, setSpeechInputSupported] = useState(false)
+  const [isListening, setIsListening] = useState(false)
+  const [speechMessage, setSpeechMessage] = useState('')
+  const speechRecognitionRef = useRef(null)
 
   const [basketX, setBasketX] = useState(50)
+  const basketXRef = useRef(50)
+  const gameStageRef = useRef(null)
   const [isDraggingBasket, setIsDraggingBasket] = useState(false)
   const [fallingStars, setFallingStars] = useState([])
   const [gameScore, setGameScore] = useState(0)
+  const gameScoreRef = useRef(0)
   const [gameTimeLeft, setGameTimeLeft] = useState(STAR_GAME_DURATION)
   const [gameRunning, setGameRunning] = useState(false)
+  const gameRunningRef = useRef(false)
   const [gameResult, setGameResult] = useState(null)
   const [starGameFeedback, setStarGameFeedback] = useState('')
   const [starGameCompleted, setStarGameCompleted] = useState(false)
   const [scorePop, setScorePop] = useState(false)
   const [explosion, setExplosion] = useState(null)
   const [gameEndedByBomb, setGameEndedByBomb] = useState(false)
-
-  const [speechSupported, setSpeechSupported] = useState(false)
-  const [isListening, setIsListening] = useState(false)
-  const [speechMessage, setSpeechMessage] = useState('')
-
-  const basketXRef = useRef(50)
-  const gameStageRef = useRef(null)
-  const gameRunningRef = useRef(false)
   const spawnTimerRef = useRef(null)
   const countdownTimerRef = useRef(null)
   const starTimeoutsRef = useRef([])
   const starIdRef = useRef(0)
-  const gameScoreRef = useRef(0)
-  const speechRecognitionRef = useRef(null)
+
+  const currentKindergartenActivity = useMemo(() => {
+    if (!kindergartenLevel || !kindergartenMode) return null
+    const list = kindergartenActivities[kindergartenLevel]?.[kindergartenMode] || []
+    return list[kindergartenIndex] || null
+  }, [kindergartenLevel, kindergartenMode, kindergartenIndex])
+
+  const currentStemActivities = advancedStemActivities[advancedLevel]?.[advancedSubject] || []
+  const latestAiMessage = [...chatMessages].reverse().find((message) => message.role === 'ai_student')
 
   useEffect(() => {
+    setReadSupported(isSpeechSynthesisSupported())
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    setSpeechSupported(Boolean(SpeechRecognition))
-
+    setSpeechInputSupported(Boolean(SpeechRecognition))
     return () => {
       speechRecognitionRef.current?.abort()
+      stopSpeaking()
       clearStarGameTimers()
     }
   }, [])
+
+  useEffect(() => {
+    if (!autoReadEnabled) return
+
+    let text = ''
+    if (view === 'kindergartenActivity' && currentKindergartenActivity) {
+      if (kindergartenStep === 'answer') text = currentKindergartenActivity.prompt
+      if (kindergartenStep === 'explain') text = currentKindergartenActivity.feynmanQuestion
+      if (kindergartenStep === 'restate') text = currentKindergartenActivity.doudouRestate
+      if (kindergartenStep === 'transfer') text = currentKindergartenActivity.transferQuestion
+      if (kindergartenStep === 'reward') text = '你教会豆豆啦！你得到一颗小星星。'
+    }
+    if (view === 'taskCard' && latestAiMessage) {
+      text = latestAiMessage.content
+    }
+    if (view === 'advancedStem' && scienceSelectedActivity) {
+      if (scienceStage === 'choice') text = `${scienceSelectedActivity.scene} ${scienceSelectedActivity.question}`
+      if (scienceDoudouReply) text = scienceDoudouReply
+    }
+
+    const key = `${view}:${kindergartenStep}:${scienceStage}:${text}`
+    if (text && key !== lastAutoReadRef.current) {
+      lastAutoReadRef.current = key
+      handleSpeak(text, { silentUnsupported: true })
+    }
+  }, [
+    autoReadEnabled,
+    view,
+    currentKindergartenActivity,
+    kindergartenStep,
+    latestAiMessage,
+    scienceSelectedActivity,
+    scienceStage,
+    scienceDoudouReply,
+  ])
+
+  const handleSpeak = (text, options = {}) => {
+    setReadMessage('')
+    const previousMood = mascotMood
+    const ok = speakText(text, {
+      ...options,
+      onStart: () => {
+        setMascotMood('speaking')
+        options.onStart?.()
+      },
+      onEnd: () => {
+        setMascotMood(previousMood === 'speaking' ? 'idle' : previousMood)
+        options.onEnd?.()
+      },
+      onError: () => {
+        setMascotMood(previousMood === 'speaking' ? 'idle' : previousMood)
+        options.onError?.()
+      },
+    })
+    if (!ok && !options.silentUnsupported) {
+      setReadMessage('当前浏览器暂不支持朗读，可以让家长帮忙读一读。')
+    }
+  }
+
+  const ReadButton = ({ text, label = '🔊' }) => (
+    <span
+      role="button"
+      tabIndex={readSupported ? 0 : -1}
+      className="read-button"
+      onClick={(event) => {
+        event.stopPropagation()
+        handleSpeak(text)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          event.stopPropagation()
+          handleSpeak(text)
+        }
+      }}
+      aria-disabled={!readSupported}
+      title={readSupported ? '朗读这一段' : '当前浏览器暂不支持朗读'}
+      aria-label="朗读"
+    >
+      {label}
+    </span>
+  )
+
+  const updateLearningRecord = (patch) => {
+    setLearningRecord((current) => ({
+      correctAnswers: current.correctAnswers + (patch.correctAnswers || 0),
+      recognizedChineseChars: current.recognizedChineseChars + (patch.recognizedChineseChars || 0),
+      masteredKnowledgePoints: current.masteredKnowledgePoints + (patch.masteredKnowledgePoints || 0),
+    }))
+  }
 
   const summarizeText = (text, maxLength = 180) => {
     if (!text) return ''
@@ -198,55 +433,80 @@ function App() {
     try {
       const [modesData, tasksData] = await Promise.all([
         getModes(),
-        getTasks(selectedMode),
+        getTasks(MATH_MODE),
       ])
       setModes(modesData.modes || [])
       setTasks(tasksData.tasks || [])
     } catch (error) {
-      setTaskError(error.message || '无法加载数学任务，请确认后端已启动。')
+      setTaskError(error.message || '无法加载数学关卡，请确认后端已启动。')
     } finally {
       setTaskLoading(false)
     }
   }
 
+  const resetScienceLoop = () => {
+    setScienceSelectedActivity(null)
+    setScienceStage('choice')
+    setScienceSelectedAnswer('')
+    setScienceFeedback(null)
+    setScienceExplanation('')
+    setScienceDoudouReply('')
+    setScienceTransferFeedback(null)
+    setShowScienceLesson(false)
+    setScienceLessonStep(0)
+    setScienceSummary(null)
+    setMascotMood('idle')
+  }
+
   const handleOpenAdvancedStem = async () => {
+    setAdvancedLevel('grade2')
     setAdvancedSubject('math')
     resetScienceLoop()
-    setShowAssessmentReport(false)
     setView('advancedStem')
     await loadMathTasks()
+  }
+
+  const handleSelectAdvancedLevel = async (level) => {
+    setAdvancedLevel(level)
+    setAdvancedSubject('math')
+    resetScienceLoop()
+    if (level === 'grade2') {
+      await loadMathTasks()
+    }
   }
 
   const handleSelectAdvancedSubject = async (subject) => {
     setAdvancedSubject(subject)
     resetScienceLoop()
-    if (subject === 'math' && tasks.length === 0) {
+    if (subject === 'math' && advancedLevel === 'grade2' && tasks.length === 0) {
       await loadMathTasks()
     }
-  }
-
-  const resetScienceLoop = () => {
-    setScienceSelectedActivity(null)
-    setScienceStage('select')
-    setScienceSelectedAnswer('')
-    setScienceFeedback(null)
-    setScienceExplanation('')
-    setScienceDoudouReply('')
-    setScienceSummary(null)
   }
 
   const resetKindergartenLoop = () => {
     setKindergartenStep('answer')
     setKindergartenFeedback(null)
     setKindergartenExplanationFeedback(null)
+    setKindergartenTransferFeedback(null)
     setKindergartenRewardedActivityId(null)
+    setShowMiniLesson(false)
+    setMiniLessonStep(0)
+    setMascotMood('idle')
   }
 
   const handleOpenKindergarten = () => {
+    setKindergartenLevel(null)
     setKindergartenMode(null)
     setKindergartenIndex(0)
     resetKindergartenLoop()
     setView('kindergartenHome')
+  }
+
+  const handleSelectKindergartenLevel = (level) => {
+    setKindergartenLevel(level)
+    setKindergartenMode(null)
+    setKindergartenIndex(0)
+    resetKindergartenLoop()
   }
 
   const handleChooseKindergartenMode = (mode) => {
@@ -256,25 +516,12 @@ function App() {
     setView('kindergartenActivity')
   }
 
-  const getCurrentKindergartenActivity = () => {
-    const activities = kindergartenActivities[kindergartenMode] || []
-    return activities[kindergartenIndex] || null
-  }
-
-  const getKindergartenCompanion = () => {
-    const companions = {
-      chinese: { emoji: '🐻', name: '豆豆老师' },
-      english: { emoji: '🐰', name: '豆豆老师' },
-      arithmetic: { emoji: '🦊', name: '豆豆老师' },
-    }
-    return companions[kindergartenMode] || companions.chinese
-  }
-
   const handleKindergartenAnswer = (option) => {
-    const activity = getCurrentKindergartenActivity()
+    const activity = currentKindergartenActivity
     if (!activity || kindergartenStep !== 'answer') return
 
     if (option === activity.answer) {
+      setMascotMood('happy')
       setKindergartenFeedback({
         correct: true,
         selected: option,
@@ -285,27 +532,34 @@ function App() {
       return
     }
 
+    setMascotMood('oops')
     setKindergartenFeedback({
       correct: false,
       selected: option,
-      message: '没关系，再看一看图片，我们再试一次。',
-      companionLine: '豆豆老师陪你再看一遍，不着急。',
+      message: '没关系，再看一遍图，我们再试一次。',
+      companionLine: '豆豆老师陪你看动画讲解，不着急。',
     })
+    setShowMiniLesson(true)
+    setMiniLessonStep(0)
   }
 
   const handleKindergartenExplanation = (option) => {
-    const activity = getCurrentKindergartenActivity()
+    const activity = currentKindergartenActivity
     if (!activity || kindergartenStep !== 'explain') return
 
     if (option !== activity.explanationAnswer) {
+      setMascotMood('confused')
       setKindergartenExplanationFeedback({
         correct: false,
         selected: option,
         message: '差一点点。再想想，哪个原因和图片最像？',
       })
+      setShowMiniLesson(true)
+      setMiniLessonStep(0)
       return
     }
 
+    setMascotMood('speaking')
     setKindergartenExplanationFeedback({
       correct: true,
       selected: option,
@@ -314,53 +568,83 @@ function App() {
     setKindergartenStep('restate')
   }
 
-  const handleClaimKindergartenReward = () => {
-    const activity = getCurrentKindergartenActivity()
-    if (!activity || kindergartenStep !== 'restate' || kindergartenRewardedActivityId === activity.id) {
+  const handleKindergartenTransfer = (option) => {
+    const activity = currentKindergartenActivity
+    if (!activity || kindergartenStep !== 'transfer') return
+
+    if (option !== activity.transferAnswer) {
+      setMascotMood('confused')
+      setKindergartenTransferFeedback({
+        correct: false,
+        selected: option,
+        message: '差一点，再看一遍动画，帮豆豆换个场景想一想。',
+      })
+      setShowMiniLesson(true)
+      setMiniLessonStep(0)
       return
     }
 
+    setMascotMood('celebrating')
+    setKindergartenTransferFeedback({
+      correct: true,
+      selected: option,
+      message: activity.transferRestate,
+    })
+  }
+
+  const handleClaimKindergartenReward = () => {
+    const activity = currentKindergartenActivity
+    if (
+      !activity
+      || kindergartenRewardedActivityId === activity.id
+      || (kindergartenStep !== 'reward' && !kindergartenTransferFeedback?.correct)
+    ) return
+
     setKindergartenRewardedActivityId(activity.id)
     setKindergartenStep('reward')
-    setKindergartenFeedback((currentFeedback) => ({
-      ...(currentFeedback || {}),
+    setKindergartenFeedback((current) => ({
+      ...(current || {}),
       correct: true,
-      message: `⭐ 你教会豆豆啦！${activity.success}`,
+      message: `你教会豆豆啦！${activity.success}`,
       companionLine: '豆豆听懂啦！你得到一颗小星星。',
     }))
     setKindergartenStars((currentStars) => {
       const nextStars = currentStars + 1
       if (nextStars % 5 === 0) {
-        setGameTickets((currentTickets) => currentTickets + 1)
+        setGameTickets((tickets) => tickets + 1)
       }
       return nextStars
     })
-    setKindergartenCorrect((currentCorrect) => currentCorrect + 1)
-    setCorrectAnswerCount((currentCount) => currentCount + 1)
+    setKindergartenCorrect((count) => count + 1)
+
+    if (!completedKindergartenIds.includes(activity.id)) {
+      setCompletedKindergartenIds((ids) => [...ids, activity.id])
+      updateLearningRecord({
+        correctAnswers: 1,
+        recognizedChineseChars: kindergartenMode === 'chinese' ? 1 : 0,
+        masteredKnowledgePoints: 1,
+      })
+    }
   }
 
   const handleNextKindergartenActivity = () => {
-    const activities = kindergartenActivities[kindergartenMode] || []
-    if (!activities.length) return
-    setKindergartenIndex((currentIndex) => (currentIndex + 1) % activities.length)
+    const list = kindergartenActivities[kindergartenLevel]?.[kindergartenMode] || []
+    if (!list.length) return
+    setKindergartenIndex((index) => (index + 1) % list.length)
     resetKindergartenLoop()
   }
 
   const handleAddKindergartenTestStars = () => {
-    setKindergartenStars((currentStars) => currentStars + 5)
-    setGameTickets((currentTickets) => currentTickets + 1)
+    setKindergartenStars((starsCount) => starsCount + 5)
+    setGameTickets((tickets) => tickets + 1)
   }
 
   const clearStarGameTimers = () => {
-    if (spawnTimerRef.current) {
-      window.clearInterval(spawnTimerRef.current)
-      spawnTimerRef.current = null
-    }
-    if (countdownTimerRef.current) {
-      window.clearInterval(countdownTimerRef.current)
-      countdownTimerRef.current = null
-    }
+    if (spawnTimerRef.current) window.clearInterval(spawnTimerRef.current)
+    if (countdownTimerRef.current) window.clearInterval(countdownTimerRef.current)
     starTimeoutsRef.current.forEach((timerId) => window.clearTimeout(timerId))
+    spawnTimerRef.current = null
+    countdownTimerRef.current = null
     starTimeoutsRef.current = []
   }
 
@@ -382,57 +666,49 @@ function App() {
 
     setGameEndedByBomb(false)
     setGameResult(finalScore >= 5 ? 'win' : 'done')
-    setStarGameFeedback(
-      finalScore >= 5
-        ? `太棒啦！你接住了 ${finalScore} 颗小星星！`
-        : `这次接住了 ${finalScore} 颗星星，下次一定更多！`,
-    )
+    setStarGameFeedback(finalScore >= 5 ? `太棒啦！你接住了 ${finalScore} 颗小星星！` : `这次接住了 ${finalScore} 颗星星，下次一定更多！`)
   }
 
   const spawnFallingStar = () => {
     if (!gameRunningRef.current) return
-
-    const fallingItem = {
+    const item = {
       id: `${Date.now()}-${starIdRef.current}`,
       type: Math.random() < 0.22 ? 'bomb' : 'star',
       x: Math.round(8 + Math.random() * 84),
     }
     starIdRef.current += 1
-    setFallingStars((currentStars) => [...currentStars, fallingItem])
+    setFallingStars((items) => [...items, item])
 
     const timerId = window.setTimeout(() => {
       if (!gameRunningRef.current) return
-      const isCaught = Math.abs(fallingItem.x - basketXRef.current) < 12
+      const caught = Math.abs(item.x - basketXRef.current) < 12
 
-      if (isCaught && fallingItem.type === 'bomb') {
-        setExplosion({ id: fallingItem.id, x: fallingItem.x, y: 76 })
+      if (caught && item.type === 'bomb') {
+        setExplosion({ id: item.id, x: item.x, y: 76 })
         finishStarGame(gameScoreRef.current, 'bomb')
         return
       }
-
-      if (isCaught) {
-        setGameScore((currentScore) => {
-          const nextScore = currentScore + 1
-          gameScoreRef.current = nextScore
-          return nextScore
+      if (caught) {
+        setGameScore((score) => {
+          const next = score + 1
+          gameScoreRef.current = next
+          return next
         })
         setScorePop(true)
         window.setTimeout(() => setScorePop(false), 280)
         setStarGameFeedback('接住啦！+1 ⭐')
       }
-      setFallingStars((currentStars) => currentStars.filter((item) => item.id !== fallingItem.id))
+      setFallingStars((items) => items.filter((star) => star.id !== item.id))
     }, 2700)
     starTimeoutsRef.current.push(timerId)
   }
 
   const startStarGameRound = () => {
     if (gameTickets <= 0 || gameRunningRef.current) return
-
     clearStarGameTimers()
-    setGameTickets((currentTickets) => Math.max(0, currentTickets - 1))
+    setGameTickets((tickets) => Math.max(0, tickets - 1))
     setBasketX(50)
     basketXRef.current = 50
-    setIsDraggingBasket(false)
     setFallingStars([])
     setGameScore(0)
     gameScoreRef.current = 0
@@ -453,15 +729,8 @@ function App() {
     countdownTimerRef.current = window.setInterval(() => {
       secondsLeft -= 1
       setGameTimeLeft(secondsLeft)
-      if (secondsLeft <= 0) {
-        finishStarGame(gameScoreRef.current)
-      }
+      if (secondsLeft <= 0) finishStarGame(gameScoreRef.current)
     }, 1000)
-
-    const finishTimerId = window.setTimeout(() => {
-      finishStarGame(gameScoreRef.current)
-    }, STAR_GAME_DURATION * 1000)
-    starTimeoutsRef.current.push(finishTimerId)
   }
 
   const handleOpenStarGame = () => {
@@ -473,8 +742,7 @@ function App() {
   const updateBasketPositionFromPointer = (event) => {
     if (!gameStageRef.current) return
     const rect = gameStageRef.current.getBoundingClientRect()
-    const rawPercent = ((event.clientX - rect.left) / rect.width) * 100
-    const nextX = Math.max(6, Math.min(94, rawPercent))
+    const nextX = Math.max(6, Math.min(94, ((event.clientX - rect.left) / rect.width) * 100))
     setBasketX(nextX)
     basketXRef.current = nextX
   }
@@ -493,12 +761,6 @@ function App() {
 
   const handleBasketPointerUp = () => setIsDraggingBasket(false)
 
-  const handleAssessmentClick = () => {
-    if (correctAnswerCount >= ASSESSMENT_UNLOCK_COUNT) {
-      setShowAssessmentReport((currentValue) => !currentValue)
-    }
-  }
-
   const handleOpenScienceLevel = (activity) => {
     setScienceSelectedActivity(activity)
     setScienceStage('choice')
@@ -506,56 +768,82 @@ function App() {
     setScienceFeedback(null)
     setScienceExplanation('')
     setScienceDoudouReply('')
+    setScienceTransferFeedback(null)
+    setScienceLessonStep(0)
+    setShowScienceLesson(false)
     setScienceSummary(null)
+    setMascotMood('idle')
   }
 
   const handleScienceAnswer = (activity, option) => {
-    const isCorrect = option === activity.answer
+    const correct = option === activity.answer
     setScienceSelectedAnswer(option)
+    setMascotMood(correct ? 'happy' : 'confused')
     setScienceFeedback({
-      activityId: activity.id,
       selected: option,
-      correct: isCorrect,
-      message: isCorrect ? '答对啦！会选还不够，接下来把原因讲给豆豆听。' : '差一点。再看一看生活场景，重新选一次。',
+      correct,
+      message: correct ? '答对啦！会选还不够，接下来把原因讲给豆豆听。' : '差一点。再看一看生活场景，重新选一次。',
     })
-    if (isCorrect) {
-      setScienceStage('explain')
-    }
+    if (correct) setScienceStage('explain')
   }
 
   const handleScienceExplain = () => {
     if (!scienceSelectedActivity || !scienceExplanation.trim()) {
+      setMascotMood('confused')
       setScienceDoudouReply('豆豆还没听到你的解释。你可以用一句话告诉我为什么。')
       return
     }
-
-    const normalized = scienceExplanation.trim()
-    const keyWord = scienceSelectedActivity.answer.slice(0, 4)
-    const mentionsKeyIdea =
-      normalized.includes(keyWord) ||
-      normalized.includes(scienceSelectedActivity.topic.slice(0, 2)) ||
-      normalized.length >= 8
-
-    setScienceDoudouReply(
-      mentionsKeyIdea
-        ? `豆豆听懂一点啦！${scienceSelectedActivity.keyIdea} 那我再想一想：${scienceSelectedActivity.transferQuestion}`
-        : `豆豆有点没听清。你能再说一句：${scienceSelectedActivity.explainPrompt}`,
-    )
+    const explanation = scienceExplanation.trim()
+    const extraKeywords = {
+      physics: ['light', 'block', 'shadow', 'magnet', 'iron', 'float', 'sink'],
+      chemistry: ['ice', 'water', 'melt', 'cold', 'hot', 'sugar', 'dissolve', 'mix'],
+      math: ['count', 'add', 'plus', 'same'],
+    }
+    const keywords = [
+      ...(scienceSelectedActivity.keyIdea || '').split(/[，。、“”\s]+/),
+      ...(scienceSelectedActivity.feynmanFocus || []),
+      ...(scienceSelectedActivity.topic || '').split(/[，。、“”\s]+/),
+      ...(extraKeywords[advancedSubject] || []),
+    ].filter((item) => item && item.length >= 1)
+    const lowerExplanation = explanation.toLowerCase()
+    const matched = keywords.some((keyword) => lowerExplanation.includes(String(keyword).toLowerCase()))
+    if (explanation.length < 6 || !matched) {
+      setMascotMood('thinking')
+      setScienceDoudouReply('豆豆还没完全听懂。你能用题目里的关键词，再说清楚一点吗？')
+      return
+    }
+    setMascotMood('speaking')
+    setScienceDoudouReply(`豆豆听懂一点啦！${scienceSelectedActivity.keyIdea} 那我再想一想：${scienceSelectedActivity.transferQuestion}`)
     setScienceStage('restate')
   }
 
   const handleCompleteScienceLoop = () => {
     if (!scienceSelectedActivity) return
+    setMascotMood('thinking')
+    setScienceStage('transfer')
+  }
 
+  const handleScienceTransfer = (option) => {
+    if (!scienceSelectedActivity || scienceStage !== 'transfer') return
+    const correct = option === scienceSelectedActivity.transferAnswer
+    setScienceTransferFeedback({
+      selected: option,
+      correct,
+      message: correct ? scienceSelectedActivity.transferRestate : '差一点。换一换时，也要用刚才讲清楚的道理来想。',
+    })
+    if (!correct) {
+      setMascotMood('confused')
+      return
+    }
+    setMascotMood('celebrating')
     setScienceSummary({
       title: '豆豆学到啦',
-      points: ['你选出了正确现象', '你用自己的话讲了原因', '下次可以试着举一个生活例子'],
+      points: ['你选出了正确现象', '你用自己的话讲了原因', '你完成了换一换迁移题', '豆豆能用自己的话复述出来'],
     })
     setScienceStage('summary')
-
     if (!completedScienceIds.includes(scienceSelectedActivity.id)) {
-      setCompletedScienceIds((currentIds) => [...currentIds, scienceSelectedActivity.id])
-      setCorrectAnswerCount((currentCount) => currentCount + 1)
+      setCompletedScienceIds((ids) => [...ids, scienceSelectedActivity.id])
+      updateLearningRecord({ correctAnswers: 1, masteredKnowledgePoints: 1 })
     }
   }
 
@@ -584,158 +872,125 @@ function App() {
     setChatStage('explain')
     setChatProgress(20)
     setChatError('')
-    setSpeechMessage('')
-    setIsListening(false)
     setConceptState(defaultConceptState)
-    resetReportState()
+    setShowMathLesson(false)
+    setMathLessonStep(0)
+    setMascotMood('idle')
   }
 
   const handleStartTask = async (taskId) => {
     setTaskLoading(true)
     setTaskError('')
-    setSelectedTask(null)
     try {
       const data = await startTask(taskId)
       setSelectedTask(data.task)
+      resetReportState()
       resetMathChat(data.task)
+      setShowDebugPanel(false)
       setView('taskCard')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (error) {
-      setTaskError(error.message || '无法开始讲题任务。')
+      setTaskError(error.message || '无法开始这道题。')
     } finally {
       setTaskLoading(false)
     }
   }
 
-  const handleBackToTasks = () => {
+  const handleBackToTasks = async () => {
     setSelectedTask(null)
     setChatMessages([])
-    setChatInput('')
-    setChatStage('explain')
-    setChatProgress(20)
-    setChatError('')
-    setSpeechMessage('')
-    setIsListening(false)
-    setConceptState(defaultConceptState)
     resetReportState()
-    setAdvancedSubject('math')
     setView('advancedStem')
+    setAdvancedLevel('grade2')
+    setAdvancedSubject('math')
+    if (tasks.length === 0) await loadMathTasks()
   }
 
-  const setChatMetaFromResponse = (data) => {
+  const updateChatMeta = (data) => {
+    const trace = data.llm_trace || {}
     setLastChatMeta({
       status: data.status,
-      debug: data.debug,
-      goalType: data.goal_type || data.debug?.goal_type || '',
+      finalReply: data.reply,
+      retryUsed: trace.retry_used || false,
+      llmTrace: trace,
+      debug: data.debug || {},
       goalText: data.goal_text || data.debug?.goal_text || '',
-      currentLearningGoal: data.current_learning_goal || data.debug?.current_learning_goal || '',
-      finalReply: data.reply || '',
-      llmTrace: data.llm_trace || null,
-      retryUsed: Boolean(data.retry_used || data.debug?.retry_used),
-      fallbackReason: data.fallback_reason || '',
-      error: data.error || '',
+      goalType: data.goal_type || data.debug?.goal_type || '',
     })
   }
 
   const handleSendExplanation = async () => {
-    const trimmedInput = chatInput.trim()
-    if (!trimmedInput || !selectedTask || chatStage === 'complete') return
-
-    const userMessage = { role: 'student_teacher', content: trimmedInput }
-    const nextMessages = [...chatMessages, userMessage]
-
-    setChatMessages(nextMessages)
+    if (!selectedTask || !chatInput.trim()) return
+    const userMessage = { role: 'student_teacher', content: chatInput.trim() }
+    const outgoingMessages = [...chatMessages, userMessage]
+    setChatMessages(outgoingMessages)
     setChatInput('')
     setChatLoading(true)
     setChatError('')
+    setMascotMood('thinking')
+    setFallbackNotice('')
 
     try {
       const data = await llmChat({
         task_id: selectedTask.id,
-        messages: nextMessages
-          .filter((message) => ['student_teacher', 'ai_student'].includes(message.role))
-          .map((message) => ({ role: message.role, content: message.content })),
         stage: chatStage,
-        action: 'send_message',
-        use_llm: true,
+        messages: outgoingMessages.map((message) => ({ role: message.role, content: message.content })),
       })
-      setFallbackNotice('')
-      setChatMetaFromResponse(data)
-      setConceptState(data.concept_state || data.debug?.concept_state || defaultConceptState)
-      setChatMessages([...nextMessages, { role: 'ai_student', content: data.reply }])
-      setChatStage(data.next_stage)
-      setChatProgress(data.progress)
-      if (data.next_stage === 'complete') markTaskCompleted(selectedTask.id)
+      setChatMessages((messages) => [...messages, { role: 'ai_student', content: data.reply }])
+      setMascotMood('speaking')
+      setChatStage(data.next_stage || chatStage)
+      setChatProgress(data.progress || chatProgress)
+      if (data.debug?.concept_state) setConceptState(data.debug.concept_state)
+      if (data.status !== 'llm') setFallbackNotice('DeepSeek 暂时不可用，已使用本地规则引导。')
+      updateChatMeta(data)
     } catch (error) {
-      setChatError(error.message || '豆豆暂时没有听清楚，请再试一次。')
+      setMascotMood('confused')
+      setChatError(error.message || '豆豆暂时没有回应，请稍后再试。')
     } finally {
       setChatLoading(false)
     }
   }
 
-  const handleCompleteTask = async () => {
-    if (!selectedTask || chatStage === 'complete') return
-
-    const userExplanationCount = chatMessages.filter((message) => message.role === 'student_teacher').length
-    const canComplete = userExplanationCount >= 2 && (chatProgress >= 70 || chatStage === 'restate')
-    if (!canComplete) {
-      setChatMessages((messages) => [
-        ...messages,
-        { role: 'ai_student', content: '豆豆还想再听一个小步骤，你能再教我一点点吗？' },
-      ])
-      return
-    }
-
-    const confirmationMessage = { role: 'student_teacher', content: '豆豆学会了' }
-    const nextMessages = [...chatMessages, confirmationMessage]
-    setChatMessages(nextMessages)
-    setChatLoading(true)
+  const handleCompleteTask = () => {
+    if (!selectedTask || chatLoading || chatStage === 'complete') return
+    const confirmMessage = { role: 'student_teacher', content: '豆豆学会了' }
+    const outgoingMessages = [...chatMessages, confirmMessage]
+    setChatMessages([
+      ...outgoingMessages,
+      {
+        role: 'ai_student',
+        content: '谢谢小老师，我学会啦！我会先看清楚有几组、每组几个，再想是不是几个相同的数相加。',
+      },
+    ])
     setChatError('')
-
-    try {
-      const data = await llmChat({
-        task_id: selectedTask.id,
-        messages: nextMessages
-          .filter((message) => ['student_teacher', 'ai_student'].includes(message.role))
-          .map((message) => ({ role: message.role, content: message.content })),
-        stage: 'restate',
-        action: 'confirm_learned',
-        use_llm: true,
-      })
-      setFallbackNotice('')
-      setChatMetaFromResponse(data)
-      setConceptState(data.concept_state || data.debug?.concept_state || conceptState)
-      setChatMessages([...nextMessages, { role: 'ai_student', content: data.reply }])
-      setChatStage(data.next_stage)
-      setChatProgress(data.progress)
-      if (data.next_stage === 'complete') markTaskCompleted(selectedTask.id)
-    } catch (error) {
-      setChatError(error.message || '豆豆暂时没有听清楚，请再试一次。')
-    } finally {
-      setChatLoading(false)
+    setFallbackNotice('')
+    setChatStage('complete')
+    setChatProgress(100)
+    setMascotMood('celebrating')
+    setConceptState((state) => ({
+      ...state,
+      answer_given: true,
+      multiplication_meaning_explained: true,
+    }))
+    if (!completedTaskIds.includes(selectedTask.id)) {
+      setCompletedTaskIds((ids) => [...ids, selectedTask.id])
+      setStars((count) => count + 1)
+      updateLearningRecord({ correctAnswers: 1, masteredKnowledgePoints: 1 })
     }
   }
 
   const handleTeachAgain = () => {
-    setChatStage('explain')
-    setChatProgress(20)
-    setConceptState(defaultConceptState)
-    setChatError('')
-    setChatInput('')
+    if (!selectedTask) return
+    resetMathChat(selectedTask)
     resetReportState()
-    setChatMessages((messages) => [
-      ...messages,
-      { role: 'ai_student', content: '那你再教我一次吧，我会重新认真听。' },
-    ])
   }
 
   const handleStartSpeechInput = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SpeechRecognition) {
-      setSpeechSupported(false)
       setSpeechMessage('当前浏览器暂不支持语音输入，可以先用键盘输入。')
       return
     }
-
     if (isListening) {
       speechRecognitionRef.current?.stop()
       return
@@ -745,59 +1000,36 @@ function App() {
     speechRecognitionRef.current = recognition
     recognition.lang = 'zh-CN'
     recognition.interimResults = false
-    recognition.continuous = false
+    recognition.maxAlternatives = 1
     recognition.onstart = () => {
       setIsListening(true)
-      setSpeechMessage('正在听你说话……')
+      setSpeechMessage('正在听你说……')
     }
     recognition.onresult = (event) => {
       const transcript = Array.from(event.results)
         .map((result) => result[0]?.transcript || '')
         .join('')
-        .trim()
-      if (transcript) {
-        setChatInput((currentInput) => (currentInput.trim() ? `${currentInput.trim()} ${transcript}` : transcript))
-        setSpeechMessage('已经听到啦，你可以看一看文字，再讲给豆豆听。')
-      } else {
-        setSpeechMessage('没有听清楚，可以再说一次。')
-      }
+      setChatInput((current) => `${current}${current ? ' ' : ''}${transcript}`.trim())
+      setSpeechMessage('已把你说的话放进输入框，可以修改后再发送。')
     }
-    recognition.onerror = (event) => {
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setSpeechMessage('需要允许麦克风权限，才能使用语音输入。')
-      } else {
-        setSpeechMessage('没有听清楚，可以再说一次。')
-      }
-    }
+    recognition.onerror = () => setSpeechMessage('没有听清楚，可以再试一次，或先用键盘输入。')
     recognition.onend = () => setIsListening(false)
-
-    try {
-      recognition.start()
-    } catch {
-      setIsListening(false)
-      setSpeechMessage('语音输入还没准备好，可以再点一次。')
-    }
+    recognition.start()
   }
 
   const handleGenerateReport = async () => {
-    if (!selectedTask || chatStage !== 'complete') return
+    if (!selectedTask) return
     setReportLoading(true)
     setReportError('')
-    setRecommendation(null)
-    setRecommendationError('')
     try {
       const data = await llmEvaluate({
         task_id: selectedTask.id,
         messages: chatMessages.map((message) => ({ role: message.role, content: message.content })),
-        completed: true,
-        use_llm: true,
       })
-      setFallbackNotice('')
       setReport(data.report)
       setShowReport(true)
-      markTaskCompleted(selectedTask.id)
     } catch (error) {
-      setReportError(error.message || '小老师报告生成失败。')
+      setReportError(error.message || '报告生成失败。')
     } finally {
       setReportLoading(false)
     }
@@ -825,7 +1057,7 @@ function App() {
       setUnclearBook([])
       setShowUnclearBook(true)
     } catch (error) {
-      setUnclearError(error.message || '练习记录清空失败。')
+      setUnclearError(error.message || '清空练习记录失败。')
     } finally {
       setUnclearLoading(false)
     }
@@ -835,11 +1067,19 @@ function App() {
     if (!selectedTask || !report) return
     setRecommendationLoading(true)
     setRecommendationError('')
+    setRecommendation(null)
     try {
-      const data = await getNextTask({ current_task_id: selectedTask.id, report })
+      const data = await getNextTask({
+        current_task_id: selectedTask.id,
+        report: {
+          knowledge_point: report.knowledge_point,
+          unclear_points: report.unclear_points || [],
+          next_suggestion: report.next_suggestion || '',
+        },
+      })
       setRecommendation(data.recommendation)
     } catch (error) {
-      setRecommendationError(error.message || '推荐下一关失败。')
+      setRecommendationError(error.message || '推荐下一题失败。')
     } finally {
       setRecommendationLoading(false)
     }
@@ -851,44 +1091,29 @@ function App() {
     }
   }
 
-  const markTaskCompleted = (taskId) => {
-    setCompletedTaskIds((currentIds) => {
-      if (currentIds.includes(taskId)) return currentIds
-      setStars((currentStars) => currentStars + 1)
-      setCorrectAnswerCount((currentCount) => currentCount + 1)
-      return [...currentIds, taskId]
-    })
-  }
-
   const getStageLabel = () => {
-    const labels = {
-      explain: '第一次讲题：先说你的想法',
-      follow_up: '豆豆追问：补充讲清楚',
-      restate: '豆豆复述：确认有没有学会',
-      complete: '闭环完成',
-    }
-    return labels[chatStage] || '讲给豆豆听'
+    if (chatStage === 'follow_up') return '豆豆追问：补充讲清楚'
+    if (chatStage === 'restate') return '豆豆复述：请你确认'
+    if (chatStage === 'complete') return '闭环完成'
+    return '第一次讲题：先说你的想法'
   }
-
-  const getLevelTitle = (task, index) => `第 ${index + 1} 关：${mathLevelTitles[index] || task.title}`
 
   const getCurrentLearningGoal = () => {
-    if (lastChatMeta?.currentLearningGoal) return lastChatMeta.currentLearningGoal
-    if (chatLoading) return '豆豆正在认真听'
-    if (chatStage === 'follow_up') return '把关键原因讲清楚'
-    if (chatStage === 'restate') return '听豆豆复述'
+    if (chatStage === 'follow_up') return '为什么不能直接把两个数相加'
+    if (chatStage === 'restate') return '豆豆复述自己听懂的步骤'
     if (chatStage === 'complete') return '本题已经教会豆豆'
     return '先听你讲清题目里的数量关系'
   }
 
   const renderDoudouTeacher = ({ bubble, compact = false, mood = 'curious' } = {}) => (
     <div className={compact ? 'doudou-teacher compact' : 'doudou-teacher'}>
-      <div className={`doudou-teacher-portrait ${mood}`} aria-hidden="true">
-        <span className="teacher-halo">⭐</span>
-        <span className="teacher-face">{mood === 'happy' ? '😊' : mood === 'thinking' ? '🤔' : '🧒'}</span>
-        <span className="teacher-book">📘</span>
-      </div>
-      {bubble && <p className="teacher-bubble">{bubble}</p>}
+      <DoudouMascot
+        mood={mascotMood === 'speaking' ? 'speaking' : mood}
+        speech={bubble}
+        size={compact ? 'small' : 'medium'}
+        showSpeech={Boolean(bubble)}
+        onSpeak={bubble ? () => handleSpeak(bubble) : undefined}
+      />
     </div>
   )
 
@@ -904,42 +1129,95 @@ function App() {
     </div>
   )
 
-  const renderAssessmentModule = () => {
-    const unlocked = correctAnswerCount >= ASSESSMENT_UNLOCK_COUNT
+  const renderSpeechControls = () => (
+    <div className="speech-control-panel">
+      <button
+        type="button"
+        className={autoReadEnabled ? 'active-stem-tab' : 'secondary-button'}
+        onClick={() => setAutoReadEnabled((enabled) => !enabled)}
+      >
+        自动朗读：{autoReadEnabled ? '开' : '关'}
+      </button>
+      <button type="button" className="secondary-button" onClick={stopSpeaking} disabled={!readSupported}>
+        停止朗读
+      </button>
+      {!readSupported && <span>当前浏览器暂不支持朗读，可以让家长帮忙读一读。</span>}
+      {readMessage && <span>{readMessage}</span>}
+    </div>
+  )
+
+  const renderLearningRecord = () => {
+    const unlocked = learningRecord.correctAnswers >= RECORD_UNLOCK_COUNT
     return (
-      <section className="assessment-panel" aria-labelledby="assessment-title">
+      <section className="assessment-panel personal-record-panel" aria-labelledby="record-title">
         <div>
-          <p className="stage">原型展示</p>
-          <h2 id="assessment-title">北京大学测评</h2>
-          <small>Peking University Assessment Prototype</small>
-          <p>答对 100 题，解锁专项思维测评。</p>
-          <strong>当前已答对：{correctAnswerCount} / {ASSESSMENT_UNLOCK_COUNT} 题</strong>
-          <small>原型展示：正式使用前需确认授权与合作边界。</small>
-        </div>
-        <button
-          type="button"
-          className={unlocked ? '' : 'secondary-button'}
-          onClick={handleAssessmentClick}
-          disabled={!unlocked}
-        >
-          {unlocked ? '查看专项测评' : '继续学习，积累答题记录'}
-        </button>
-        {showAssessmentReport && (
-          <div className="assessment-report-card">
-            <h3>专项思维测评报告</h3>
-            <ul>
-              <li><strong>逻辑思考：</strong>正在成长</li>
-              <li><strong>记忆能力：</strong>表现不错</li>
-              <li><strong>表达能力：</strong>继续练习</li>
-              <li><strong>观察能力：</strong>很敏锐</li>
-              <li><strong>数理兴趣：</strong>非常积极</li>
-            </ul>
-            <p>这是基于本地答题与讲题记录生成的原型报告。</p>
+          <p className="stage">本地记录</p>
+          <h2 id="record-title">个人学习记录</h2>
+          <small>刷新页面后会清空，后续可接入本地持久化。</small>
+          <div className="record-grid">
+            <strong>已答对：{learningRecord.correctAnswers} 题</strong>
+            <strong>已认识：{learningRecord.recognizedChineseChars} 个汉字</strong>
+            <strong>已学会：{learningRecord.masteredKnowledgePoints} 个知识点</strong>
           </div>
-        )}
+          <p>答对 100 道题后，解锁专项思维测评。</p>
+        </div>
+        <button type="button" className={unlocked ? '' : 'secondary-button'} disabled={!unlocked}>
+          {unlocked ? '查看专项思维测评' : '继续学习，积累记录'}
+        </button>
       </section>
     )
   }
+
+  const renderHomeDebugPanel = () => (
+    <section className="debug-panel" aria-labelledby="debug-title">
+      <button type="button" className="debug-toggle" onClick={() => setShowDebugPanel((open) => !open)}>
+        {showDebugPanel ? '收起开发调试' : '开发调试'}
+      </button>
+      {showDebugPanel && (
+        <div className="debug-content">
+          <div className="section-header">
+            <div>
+              <h2 id="debug-title">本地调试面板</h2>
+              <p>检查后端、DeepSeek 配置和真实连接状态。</p>
+            </div>
+            <div className="debug-mode-pill">Smart Doudou Trace</div>
+          </div>
+          <div className="debug-actions">
+            <button type="button" onClick={handleHealthCheck} disabled={healthLoading}>
+              {healthLoading ? '检查中...' : '检查后端连接'}
+            </button>
+            <button type="button" onClick={handleCheckLlmStatus} disabled={llmStatusLoading}>
+              {llmStatusLoading ? '检查中...' : '检查 DeepSeek 配置'}
+            </button>
+            <button type="button" className="secondary-button" onClick={handlePingLlm} disabled={llmPingLoading}>
+              {llmPingLoading ? '测试中...' : '测试 DeepSeek 连接'}
+            </button>
+          </div>
+          <p className="api-base">API 地址：{API_BASE_URL}</p>
+          {healthError && <p className="result error">{healthError}</p>}
+          {health && <pre className="result success">{JSON.stringify(health, null, 2)}</pre>}
+          {llmStatusError && <p className="result error">{llmStatusError}</p>}
+          {llmStatus && (
+            <div className="debug-grid">
+              <div><span>配置状态</span><strong>{llmStatus.status}</strong></div>
+              <div><span>API Key</span><strong>{llmStatus.config.has_api_key ? '已读取' : '未读取'}</strong></div>
+              <div><span>Model</span><strong>{llmStatus.config.model_name || '未配置'}</strong></div>
+              <div><span>Base URL</span><strong>{llmStatus.config.base_url || '未配置'}</strong></div>
+              <div><span>Key preview</span><strong>{llmStatus.config.api_key_preview || '-'}</strong></div>
+            </div>
+          )}
+          {llmPingError && <p className="result error">{llmPingError}</p>}
+          {llmPing && (
+            <div className={llmPing.status === 'llm' ? 'result success' : 'result error'}>
+              <p><strong>Ping 状态：</strong>{llmPing.status}</p>
+              {llmPing.reply && <p><strong>DeepSeek 回复：</strong>{llmPing.reply}</p>}
+              {llmPing.error && <p><strong>错误原因：</strong>{summarizeText(llmPing.error)}</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
 
   const renderKindergartenRewardPanel = () => (
     <div className="kindergarten-reward-panel">
@@ -947,11 +1225,7 @@ function App() {
         <strong>小游戏机会：{gameTickets}</strong>
         <p>{gameTickets > 0 ? '可以玩一次“接住小星星”。' : '再获得几颗小星星，就能玩小游戏啦！'}</p>
       </div>
-      {gameTickets > 0 && (
-        <button type="button" onClick={handleOpenStarGame}>
-          玩一次接住小星星
-        </button>
-      )}
+      {gameTickets > 0 && <button type="button" onClick={handleOpenStarGame}>玩一次接住小星星</button>}
       <button type="button" className="testing-button" onClick={handleAddKindergartenTestStars}>
         仅测试：增加 5 颗星
       </button>
@@ -961,9 +1235,7 @@ function App() {
   const renderKindergartenHome = () => (
     <section className="kindergarten-shell" aria-labelledby="kindergarten-title">
       <div className="kindergarten-hero kindergarten-teacher-hero">
-        <button type="button" className="secondary-button" onClick={() => setView('home')}>
-          返回首页
-        </button>
+        <button type="button" className="secondary-button" onClick={() => setView('home')}>返回首页</button>
         <div>
           <p className="stage">幼儿园启蒙</p>
           <h1 id="kindergarten-title">豆豆老师陪你玩一会儿</h1>
@@ -975,52 +1247,87 @@ function App() {
         </div>
       </div>
 
-      {renderDoudouTeacher({
-        mood: 'happy',
-        bubble: '豆豆老师：今天我们一起玩什么？选一个小任务吧！',
-      })}
+      {renderSpeechControls()}
 
-      <div className="kindergarten-mode-grid">
-        {Object.entries(kindergartenModeInfo).map(([mode, info]) => (
-          <button
-            type="button"
-            className={`kindergarten-mode-card dialogue-entry ${mode}`}
-            onClick={() => handleChooseKindergartenMode(mode)}
-            key={mode}
-          >
-            <span aria-hidden="true">{info.emoji}</span>
-            <strong>{info.title}</strong>
-            <small>{info.subtitle}</small>
-            <small>{info.description}</small>
-          </button>
-        ))}
-      </div>
+      {!kindergartenLevel && (
+        <>
+          {renderDoudouTeacher({ mood: 'happy', bubble: '先选年龄阶段，再选学习内容。' })}
+          <div className="level-card-grid">
+            {Object.entries(kindergartenLevelInfo).map(([level, info]) => (
+              <button type="button" className="level-card" onClick={() => handleSelectKindergartenLevel(level)} key={level}>
+                <span aria-hidden="true">{info.emoji}</span>
+                <strong>{info.label}</strong>
+                <small>{info.subtitle}</small>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {kindergartenLevel && (
+        <>
+          <div className="section-header">
+            <div>
+              <p className="stage">{kindergartenLevelInfo[kindergartenLevel].emoji} 当前阶段</p>
+              <h2>{kindergartenLevelInfo[kindergartenLevel].label}</h2>
+              <p>{kindergartenLevelInfo[kindergartenLevel].subtitle}</p>
+            </div>
+            <button type="button" className="secondary-button" onClick={() => setKindergartenLevel(null)}>重新选阶段</button>
+          </div>
+          {renderDoudouTeacher({ mood: 'happy', bubble: '今天我们一起玩什么？选一个小任务吧！' })}
+          <div className="kindergarten-mode-grid">
+            {Object.entries(kindergartenModeInfo).map(([mode, info]) => (
+              <button type="button" className={`kindergarten-mode-card dialogue-entry ${mode}`} onClick={() => handleChooseKindergartenMode(mode)} key={mode}>
+                <span aria-hidden="true">{info.emoji}</span>
+                <strong>{info.title}</strong>
+                <small>{info.subtitle}</small>
+                <small>{info.description}</small>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       {renderKindergartenRewardPanel()}
     </section>
   )
 
-  const renderKindergartenActivity = () => {
-    const activity = getCurrentKindergartenActivity()
-    const modeInfo = kindergartenModeInfo[kindergartenMode]
-    const companion = getKindergartenCompanion()
+  const renderMiniLesson = (activity) => {
+    if (!showMiniLesson || !activity?.miniLesson?.length) return null
+    return (
+      <AnimatedLesson
+        title="豆豆老师动画讲解"
+        lessonSteps={activity.miniLesson}
+        stepIndex={miniLessonStep}
+        onStepChange={setMiniLessonStep}
+        onClose={() => {
+          setShowMiniLesson(false)
+          setMiniLessonStep(0)
+        }}
+        autoReadEnabled={autoReadEnabled}
+        onSpeak={handleSpeak}
+      />
+    )
+  }
 
-    if (!activity || !modeInfo) return renderKindergartenHome()
+  const renderKindergartenActivity = () => {
+    const activity = currentKindergartenActivity
+    const modeInfo = kindergartenModeInfo[kindergartenMode]
+    const levelInfo = kindergartenLevelInfo[kindergartenLevel]
+    if (!activity || !modeInfo || !levelInfo) return renderKindergartenHome()
 
     return (
       <section className="kindergarten-shell" aria-labelledby="kindergarten-activity-title">
         <div className="kindergarten-activity-header">
-          <button type="button" className="secondary-button" onClick={() => setView('kindergartenHome')}>
-            返回启蒙选择
-          </button>
+          <button type="button" className="secondary-button" onClick={() => setView('kindergartenHome')}>返回启蒙选择</button>
           <div>
-            <p className="stage">{modeInfo.emoji} {modeInfo.title}</p>
-            <h1 id="kindergarten-activity-title">{activity.prompt}</h1>
+            <p className="stage">{levelInfo.label} · {modeInfo.title}</p>
+            <h1 id="kindergarten-activity-title">{activity.prompt} <ReadButton text={activity.prompt} /></h1>
           </div>
-          <div className="kindergarten-score compact">
-            <span>⭐ {kindergartenStars}</span>
-          </div>
+          <div className="kindergarten-score compact"><span>⭐ {kindergartenStars}</span></div>
         </div>
+
+        {renderSpeechControls()}
 
         <div className="kindergarten-activity-card">
           {kindergartenStep === 'reward' && (
@@ -1028,27 +1335,26 @@ function App() {
               <span className="star-pop one">⭐</span>
               <span className="star-pop two">🌟</span>
               <span className="star-pop three">✨</span>
-              <span className="firework-dot one" />
-              <span className="firework-dot two" />
-              <span className="firework-dot three" />
-              <span className="firework-dot four" />
             </div>
           )}
 
-          <div className={kindergartenStep === 'reward' ? 'kindergarten-companion happy' : 'kindergarten-companion'}>
-            <span aria-hidden="true">{companion.emoji}</span>
-            <div>
-              <strong>{companion.name}</strong>
-              <p>{kindergartenFeedback?.companionLine || '我陪你一起看图，先选一个答案。'}</p>
-            </div>
-          </div>
+          <DoudouMascot
+            mood={kindergartenStep === 'reward' ? 'celebrating' : mascotMood}
+            speech={kindergartenFeedback?.companionLine || '我陪你一起看图，先选一个答案。'}
+            onSpeak={() => handleSpeak(kindergartenFeedback?.companionLine || '我陪你一起看图，先选一个答案。')}
+          />
 
           <div className="kindergarten-visual" aria-hidden="true">{activity.visual}</div>
+          <button type="button" className="secondary-button" onClick={() => { setShowMiniLesson(true); setMiniLessonStep(0) }}>
+            看动画讲解
+          </button>
+          {renderMiniLesson(activity)}
 
           <div className="kindergarten-step-pill">
             {kindergartenStep === 'answer' && '第一步：看图点答案'}
             {kindergartenStep === 'explain' && '第二步：告诉豆豆为什么'}
             {kindergartenStep === 'restate' && '第三步：听豆豆复述'}
+            {kindergartenStep === 'transfer' && '第四步：换一换试试看'}
             {kindergartenStep === 'reward' && '完成：领取小星星'}
           </div>
 
@@ -1065,7 +1371,7 @@ function App() {
                   onClick={() => handleKindergartenAnswer(option)}
                   key={option}
                 >
-                  {option}
+                  {option} <ReadButton text={option} />
                 </button>
               ))}
             </div>
@@ -1076,14 +1382,14 @@ function App() {
               <span aria-hidden="true">{kindergartenFeedback.correct ? '🎉' : '💛'}</span>
               <div>
                 <strong>{kindergartenFeedback.correct ? '答对啦！' : '再试一次'}</strong>
-                <p>{kindergartenFeedback.message}</p>
+                <p>{kindergartenFeedback.message} <ReadButton text={kindergartenFeedback.message} /></p>
               </div>
             </div>
           )}
 
           {kindergartenStep === 'explain' && (
             <div className="kindergarten-feynman-panel">
-              <h2>豆豆老师的小问题</h2>
+              <h2>豆豆老师的小问题 <ReadButton text={activity.feynmanQuestion} /></h2>
               <p>{activity.feynmanQuestion}</p>
               <div className="kindergarten-options">
                 {activity.explanationOptions.map((option) => (
@@ -1097,13 +1403,13 @@ function App() {
                     onClick={() => handleKindergartenExplanation(option)}
                     key={option}
                   >
-                    {option}
+                    {option} <ReadButton text={option} />
                   </button>
                 ))}
               </div>
               {kindergartenExplanationFeedback && (
                 <p className={kindergartenExplanationFeedback.correct ? 'result success' : 'result error'}>
-                  {kindergartenExplanationFeedback.message}
+                  {kindergartenExplanationFeedback.message} <ReadButton text={kindergartenExplanationFeedback.message} />
                 </p>
               )}
             </div>
@@ -1114,11 +1420,40 @@ function App() {
               <span aria-hidden="true">🧒</span>
               <div>
                 <strong>豆豆听懂啦！</strong>
-                <p>{activity.doudouRestate}</p>
+                <p>{activity.doudouRestate} <ReadButton text={activity.doudouRestate} /></p>
               </div>
-              <button type="button" className="kindergarten-next ready" onClick={handleClaimKindergartenReward}>
-                领取小星星
-              </button>
+              <button type="button" className="kindergarten-next ready" onClick={() => setKindergartenStep('transfer')}>去换一换</button>
+            </div>
+          )}
+
+          {kindergartenStep === 'transfer' && (
+            <div className="kindergarten-feynman-panel transfer-panel">
+              <h2>换一换小问题 <ReadButton text={activity.transferQuestion} /></h2>
+              <p>{activity.transferQuestion}</p>
+              <div className="kindergarten-options">
+                {activity.transferOptions.map((option) => (
+                  <button
+                    type="button"
+                    className={[
+                      'kindergarten-option',
+                      kindergartenTransferFeedback?.selected === option ? 'selected' : '',
+                      kindergartenTransferFeedback?.correct && option === activity.transferAnswer ? 'correct-choice' : '',
+                    ].join(' ').trim()}
+                    onClick={() => handleKindergartenTransfer(option)}
+                    key={option}
+                  >
+                    {option} <ReadButton text={option} />
+                  </button>
+                ))}
+              </div>
+              {kindergartenTransferFeedback && (
+                <p className={kindergartenTransferFeedback.correct ? 'result success' : 'result error'}>
+                  {kindergartenTransferFeedback.message} <ReadButton text={kindergartenTransferFeedback.message} />
+                </p>
+              )}
+              {kindergartenTransferFeedback?.correct && (
+                <button type="button" className="kindergarten-next ready" onClick={handleClaimKindergartenReward}>领取小星星</button>
+              )}
             </div>
           )}
 
@@ -1127,17 +1462,13 @@ function App() {
               <span aria-hidden="true">⭐</span>
               <div>
                 <strong>你教会豆豆啦！</strong>
-                <p>你得到一颗小星星。</p>
+                <p>你得到一颗小星星。<ReadButton text="你教会豆豆啦！你得到一颗小星星。" /></p>
               </div>
+              <button type="button" className="secondary-button" onClick={() => { setShowMiniLesson(true); setMiniLessonStep(0) }}>再看一遍动画</button>
             </div>
           )}
 
-          <button
-            type="button"
-            className={kindergartenStep === 'reward' ? 'kindergarten-next ready' : 'kindergarten-next'}
-            onClick={handleNextKindergartenActivity}
-            disabled={kindergartenStep !== 'reward'}
-          >
+          <button type="button" className={kindergartenStep === 'reward' ? 'kindergarten-next ready' : 'kindergarten-next'} onClick={handleNextKindergartenActivity} disabled={kindergartenStep !== 'reward'}>
             下一题
           </button>
         </div>
@@ -1149,40 +1480,24 @@ function App() {
   const renderKindergartenStarGame = () => (
     <section className="kindergarten-shell star-game-shell" aria-labelledby="star-game-title">
       <div className="kindergarten-hero star-game-header">
-        <button type="button" className="secondary-button" onClick={() => setView('kindergartenHome')}>
-          返回启蒙选择
-        </button>
+        <button type="button" className="secondary-button" onClick={() => setView('kindergartenHome')}>返回启蒙选择</button>
         <p className="stage">星星小游戏</p>
         <h1 id="star-game-title">接住小星星</h1>
         <small>Catch the Star</small>
-        <p>小星星要掉下来啦，拖动篮子接住星星，看到炸弹要躲开。</p>
+        <p>拖动小篮子接住星星，看到炸弹要躲开。</p>
       </div>
-
       <div className="star-game-card">
         {renderDoudouTeacher({
           compact: true,
-          mood: gameResult === 'win' ? 'happy' : gameResult === 'bomb' ? 'thinking' : 'curious',
-          bubble: starGameFeedback || '豆豆老师：准备好了吗？小星星马上要落下来啦。',
+          mood: gameResult === 'bomb' ? 'thinking' : gameResult === 'win' ? 'happy' : 'curious',
+          bubble: starGameFeedback || '准备好了吗？小星星马上要落下来啦。',
         })}
-
-        <div className="star-game-scoreboard" aria-label="接星星得分">
-          <div>
-            <span>剩余时间</span>
-            <strong>{gameTimeLeft} 秒</strong>
-          </div>
-          <div className={scorePop ? 'score-pop active' : 'score-pop'}>
-            <span>接到星星</span>
-            <strong>{gameScore} 颗</strong>
-          </div>
+        <div className="star-game-scoreboard">
+          <div><span>剩余时间</span><strong>{gameTimeLeft} 秒</strong></div>
+          <div className={scorePop ? 'score-pop active' : 'score-pop'}><span>接到星星</span><strong>{gameScore} 颗</strong></div>
         </div>
-
         <div
-          className={[
-            'falling-star-stage',
-            isDraggingBasket ? 'dragging' : '',
-            gameEndedByBomb ? 'shake' : '',
-          ].join(' ').trim()}
-          aria-label="接星星游戏区"
+          className={['falling-star-stage', isDraggingBasket ? 'dragging' : '', gameEndedByBomb ? 'shake' : ''].join(' ').trim()}
           ref={gameStageRef}
           onPointerDown={handleBasketPointerDown}
           onPointerMove={handleBasketPointerMove}
@@ -1195,47 +1510,22 @@ function App() {
             <span>躲开炸弹</span>
           </div>
           {fallingStars.map((star) => (
-            <div
-              className={`falling-star ${star.type} running`}
-              key={star.id}
-              style={{ left: `${star.x}%` }}
-            >
+            <div className={`falling-star ${star.type} running`} style={{ left: `${star.x}%` }} key={star.id}>
               {star.type === 'bomb' ? '💣' : '🌟'}
             </div>
           ))}
           {explosion && (
-            <div
-              className="bomb-explosion"
-              style={{ left: `${explosion.x}%`, top: `${explosion.y}%` }}
-              aria-hidden="true"
-            >
+            <div className="bomb-explosion" style={{ left: `${explosion.x}%`, top: `${explosion.y}%` }} aria-hidden="true">
               <span>💥</span>
               <small>砰！</small>
             </div>
           )}
-          <div
-            className={[
-              'catch-basket drag-basket',
-              scorePop ? 'caught' : '',
-              gameEndedByBomb ? 'basket-hit' : '',
-            ].join(' ').trim()}
-            style={{ left: `${basketX}%` }}
-            aria-label="可拖动小篮子"
-          >
+          <div className={['catch-basket drag-basket', scorePop ? 'caught' : '', gameEndedByBomb ? 'basket-hit' : ''].join(' ').trim()} style={{ left: `${basketX}%` }}>
             🧺
           </div>
         </div>
-
-        <p className="drag-game-hint">
-          {gameRunning ? '按住游戏区拖动小篮子，接星星，躲炸弹。' : '准备好后进入下一局。'}
-        </p>
-
-        {starGameFeedback && (
-          <p className={gameResult === 'win' ? 'star-game-feedback success' : 'star-game-feedback'}>
-            {gameResult === 'win' ? '🎉 ' : ''}{starGameFeedback}
-          </p>
-        )}
-
+        <p className="drag-game-hint">{gameRunning ? '按住游戏区拖动小篮子，接星星，躲炸弹。' : '准备好后进入下一局。'}</p>
+        {starGameFeedback && <p className={gameResult === 'win' ? 'star-game-feedback success' : 'star-game-feedback'}>{starGameFeedback}</p>}
         {starGameCompleted && (
           <div className={gameResult === 'bomb' ? 'game-finish-card game-bomb-card' : 'game-finish-card'}>
             {gameResult === 'bomb' && <div className="bomb-card-icon" aria-hidden="true">💥</div>}
@@ -1243,105 +1533,42 @@ function App() {
             <p>回到启蒙任务继续答题，每 5 颗星星还能再解锁一次小游戏。</p>
           </div>
         )}
-
         {starGameCompleted && (
           <div className="star-game-actions">
-            <button type="button" onClick={startStarGameRound} disabled={gameTickets <= 0}>
-              再玩一次
-            </button>
-            <button type="button" className="secondary-button" onClick={() => setView('kindergartenHome')}>
-              回到启蒙任务
-            </button>
+            <button type="button" onClick={startStarGameRound} disabled={gameTickets <= 0}>再玩一次</button>
+            <button type="button" className="secondary-button" onClick={() => setView('kindergartenHome')}>回到启蒙任务</button>
           </div>
         )}
       </div>
     </section>
   )
 
-  const renderMathStemTab = () => (
-    <section className="stem-tab-panel" aria-labelledby="math-thinking-title">
-      <div className="section-header">
-        <div>
-          <p className="stage">数理小课堂 · 数学</p>
-          <h2 id="math-thinking-title">数学思维</h2>
-          <small>Mathematical Thinking</small>
-          <p>选择一道数学关卡，把题目背后的思路讲给豆豆听。</p>
-        </div>
-        <button type="button" className="secondary-button" onClick={loadMathTasks} disabled={taskLoading}>
-          {taskLoading ? '加载中...' : '刷新数学关卡'}
-        </button>
-      </div>
-
-      <div className="progress-card">
-        <strong>数学进度：已完成 {completedTaskIds.length} / {tasks.length || 8} 关</strong>
-        <span>小老师星星：{stars}</span>
-      </div>
-
-      {taskLoading && <p className="loading-text">正在加载数学关卡...</p>}
-      {taskError && <p className="result error">{taskError}</p>}
-
-      <div className="task-grid">
-        {tasks.map((task, index) => (
-          <article className="task-card" key={task.id}>
-            <div className="task-meta">
-              <span>第 {index + 1} 关</span>
-              <span>{task.knowledge_point}</span>
-              <span>{task.difficulty}</span>
-            </div>
-            <h3>{getLevelTitle(task, index)}</h3>
-            <p>{task.question}</p>
-            <p className="encourage-text">你能把思路讲给豆豆听吗？</p>
-            {completedTaskIds.includes(task.id) && <p className="completed-badge">已教会豆豆</p>}
-            <button type="button" onClick={() => handleStartTask(task.id)} disabled={taskLoading}>
-              开始讲给豆豆听
-            </button>
-          </article>
-        ))}
-      </div>
-    </section>
-  )
-
-  const renderScienceStemTab = (subject) => {
-    const activities = advancedScienceActivities[subject] || []
-    const isPhysics = subject === 'physics'
-    const subjectName = isPhysics ? '物理' : '化学'
-    const subtitle = isPhysics ? 'Physics' : 'Chemistry'
-    const title = isPhysics ? '生活里的物理思考' : '生活里的安全化学变化'
-    const description = isPhysics
-      ? '从光、磁铁、浮沉这些生活现象开始，先会选，再讲清楚。'
-      : '只做安全、低龄的生活变化观察，不做危险实验。'
-
+  const renderRuleStemTab = () => {
+    const subjectInfo = advancedSubjectInfo[advancedSubject]
+    const levelInfo = advancedStemLevelInfo[advancedLevel]
     return (
-      <section className="stem-tab-panel science-loop-panel" aria-labelledby={`${subject}-title`}>
+      <section className="stem-tab-panel science-loop-panel" aria-labelledby={`${advancedSubject}-title`}>
         <div className="section-header">
           <div>
-            <p className="stage">数理小课堂 · {subjectName}</p>
-            <h2 id={`${subject}-title`}>{title}</h2>
-            <small>{subtitle}</small>
-            <p>{description}</p>
+            <p className="stage">{levelInfo.label} · {subjectInfo.label}</p>
+            <h2 id={`${advancedSubject}-title`}>{subjectInfo.title}</h2>
+            <small>{subjectInfo.english}</small>
+            <p>{subjectInfo.description}</p>
           </div>
-          {scienceSelectedActivity && (
-            <button type="button" className="secondary-button" onClick={resetScienceLoop}>
-              返回关卡列表
-            </button>
-          )}
+          {scienceSelectedActivity && <button type="button" className="secondary-button" onClick={resetScienceLoop}>返回关卡列表</button>}
         </div>
 
         {!scienceSelectedActivity && (
           <div className="science-grid">
-            {activities.map((activity) => (
+            {currentStemActivities.map((activity) => (
               <article className="science-card science-level-card" key={activity.id}>
                 <span className="science-icon" aria-hidden="true">{activity.icon}</span>
                 <p className="stage">{activity.topic}</p>
                 <h3>{activity.levelTitle}</h3>
-                <p>{activity.scene}</p>
-                <div className="task-meta">
-                  {activity.feynmanFocus.map((item) => <span key={item}>{item}</span>)}
-                </div>
+                <p>{activity.scene} <ReadButton text={activity.scene} /></p>
+                <div className="task-meta">{activity.feynmanFocus.map((item) => <span key={item}>{item}</span>)}</div>
                 {completedScienceIds.includes(activity.id) && <p className="completed-badge">豆豆已经学过这一关</p>}
-                <button type="button" onClick={() => handleOpenScienceLevel(activity)}>
-                  进入这一关
-                </button>
+                <button type="button" onClick={() => handleOpenScienceLevel(activity)}>进入这一关</button>
               </article>
             ))}
           </div>
@@ -1354,17 +1581,37 @@ function App() {
               <div>
                 <p className="stage">{scienceSelectedActivity.topic}</p>
                 <h3>{scienceSelectedActivity.levelTitle}</h3>
-                <p>{scienceSelectedActivity.scene}</p>
+                <p>{scienceSelectedActivity.scene} <ReadButton text={scienceSelectedActivity.scene} /></p>
               </div>
             </div>
-
+            <DoudouMascot
+              mood={scienceStage === 'summary' ? 'celebrating' : mascotMood}
+              speech={scienceDoudouReply || '先看动画，再选答案，讲清楚原因后，我们再换一个场景试试。'}
+              onSpeak={() => handleSpeak(scienceDoudouReply || '先看动画，再选答案，讲清楚原因后，我们再换一个场景试试。')}
+            />
+            <button type="button" className="secondary-button" onClick={() => { setShowScienceLesson(true); setScienceLessonStep(0) }}>
+              看动画讲解
+            </button>
+            {showScienceLesson && (
+              <AnimatedLesson
+                title={`${scienceSelectedActivity.topic}动画讲解`}
+                lessonSteps={scienceSelectedActivity.miniLesson}
+                stepIndex={scienceLessonStep}
+                onStepChange={setScienceLessonStep}
+                onClose={() => {
+                  setShowScienceLesson(false)
+                  setScienceLessonStep(0)
+                }}
+                autoReadEnabled={autoReadEnabled}
+                onSpeak={handleSpeak}
+              />
+            )}
             <div className="misconception-box">
-              <h4>豆豆有点想不明白</h4>
+              <h4>豆豆有点想不明白 <ReadButton text={scienceSelectedActivity.doudouMisconception} /></h4>
               <p>{scienceSelectedActivity.doudouMisconception}</p>
             </div>
-
             <div className="science-choice-card">
-              <h4>{scienceSelectedActivity.question}</h4>
+              <h4>{scienceSelectedActivity.question} <ReadButton text={scienceSelectedActivity.question} /></h4>
               <div className="science-options">
                 {scienceSelectedActivity.options.map((option) => (
                   <button
@@ -1378,60 +1625,64 @@ function App() {
                     disabled={scienceStage !== 'choice'}
                     key={option}
                   >
-                    {option}
+                    {option} <ReadButton text={option} />
                   </button>
                 ))}
               </div>
-              {scienceFeedback && (
-                <p className={scienceFeedback.correct ? 'result success' : 'result error'}>
-                  {scienceFeedback.message}
-                </p>
-              )}
+              {scienceFeedback && <p className={scienceFeedback.correct ? 'result success' : 'result error'}>{scienceFeedback.message}</p>}
             </div>
-
             {scienceStage === 'explain' && (
               <div className="chat-input-area">
-                <h4>讲给豆豆听</h4>
+                <h4>讲给豆豆听 <ReadButton text={scienceSelectedActivity.explainPrompt} /></h4>
                 <p>{scienceSelectedActivity.explainPrompt}</p>
-                <textarea
-                  value={scienceExplanation}
-                  onChange={(event) => setScienceExplanation(event.target.value)}
-                  placeholder="用一句自己的话告诉豆豆为什么……"
-                  rows="4"
-                />
-                <button type="button" className="send-button" onClick={handleScienceExplain}>
-                  讲给豆豆听
-                </button>
+                <textarea value={scienceExplanation} onChange={(event) => setScienceExplanation(event.target.value)} placeholder="用一句自己的话告诉豆豆为什么……" rows="4" />
+                <button type="button" className="send-button" onClick={handleScienceExplain}>讲给豆豆听</button>
               </div>
             )}
-
             {scienceDoudouReply && (
               <div className="message ai_student science-reply">
-                <strong>豆豆</strong>
+                <strong>豆豆 <ReadButton text={scienceDoudouReply} /></strong>
                 <p>{scienceDoudouReply}</p>
               </div>
             )}
-
             {scienceStage === 'restate' && (
               <div className="chat-actions">
-                <button type="button" onClick={handleCompleteScienceLoop}>
-                  豆豆学会啦
-                </button>
-                <button type="button" className="secondary-button" onClick={() => setScienceStage('explain')}>
-                  我再讲一次
-                </button>
+                <button type="button" onClick={handleCompleteScienceLoop}>去换一换</button>
+                <button type="button" className="secondary-button" onClick={() => setScienceStage('explain')}>我再讲一次</button>
               </div>
             )}
-
+            {scienceStage === 'transfer' && (
+              <div className="science-choice-card transfer-panel">
+                <h4>换一换应用 <ReadButton text={scienceSelectedActivity.transferQuestion} /></h4>
+                <p>{scienceSelectedActivity.transferQuestion}</p>
+                <div className="science-options">
+                  {scienceSelectedActivity.transferOptions.map((option) => (
+                    <button
+                      type="button"
+                      className={[
+                        'science-option',
+                        scienceTransferFeedback?.selected === option ? 'selected' : '',
+                        scienceTransferFeedback?.correct && option === scienceSelectedActivity.transferAnswer ? 'correct-choice' : '',
+                      ].join(' ').trim()}
+                      onClick={() => handleScienceTransfer(option)}
+                      key={option}
+                    >
+                      {option} <ReadButton text={option} />
+                    </button>
+                  ))}
+                </div>
+                {scienceTransferFeedback && (
+                  <p className={scienceTransferFeedback.correct ? 'result success' : 'result error'}>
+                    {scienceTransferFeedback.message} <ReadButton text={scienceTransferFeedback.message} />
+                  </p>
+                )}
+              </div>
+            )}
             {scienceSummary && (
               <div className="report-block mastered">
-                <h3>{scienceSummary.title}</h3>
-                <ul>
-                  {scienceSummary.points.map((point) => <li key={point}>{point}</li>)}
-                </ul>
-                <button type="button" className="secondary-button" onClick={resetScienceLoop}>
-                  选择下一关
-                </button>
+                <h3>{scienceSummary.title} <ReadButton text={`${scienceSummary.title}。${scienceSummary.points.join('。')}`} /></h3>
+                <ul>{scienceSummary.points.map((point) => <li key={point}>{point}</li>)}</ul>
+                <button type="button" className="secondary-button" onClick={resetScienceLoop}>选择下一关</button>
               </div>
             )}
           </article>
@@ -1440,52 +1691,100 @@ function App() {
     )
   }
 
-  const renderAdvancedStemPage = () => (
-    <section className="advanced-stem-shell" aria-labelledby="advanced-stem-title">
-      <div className="stem-hero">
-        <button type="button" className="secondary-button" onClick={() => setView('home')}>
-          返回首页
-        </button>
-        {renderDoudouTeacher({
-          compact: true,
-          mood: 'curious',
-          bubble: '豆豆老师：今天想探索哪一种数理思考？',
-        })}
-        <div>
-          <p className="stage">学进阶数理</p>
-          <h1 id="advanced-stem-title">学进阶数理</h1>
-          <small>Advanced STEM Thinking</small>
-          <p>用讲题的方法，学会数学、物理和化学里的思考方式。</p>
-        </div>
-      </div>
-
-      <div className="stem-tabs" role="tablist" aria-label="数理学科">
-        {[
-          ['math', '数学', 'Math'],
-          ['physics', '物理', 'Physics'],
-          ['chemistry', '化学', 'Chemistry'],
-        ].map(([id, label, english]) => (
-          <button
-            type="button"
-            className={advancedSubject === id ? 'active-stem-tab' : 'secondary-button'}
-            onClick={() => handleSelectAdvancedSubject(id)}
-            key={id}
-          >
-            <span>{label}</span>
-            <small>{english}</small>
+  const renderMathStemTab = () => {
+    if (advancedLevel !== 'grade2') return renderRuleStemTab()
+    return (
+      <section className="stem-tab-panel" aria-labelledby="math-thinking-title">
+        <div className="section-header">
+          <div>
+            <p className="stage">小学二年级 · 数学</p>
+            <h2 id="math-thinking-title">数学思维</h2>
+            <small>Mathematical Thinking</small>
+            <p>选择一道数学关卡，把题目背后的思路讲给豆豆听。</p>
+          </div>
+          <button type="button" className="secondary-button" onClick={loadMathTasks} disabled={taskLoading}>
+            {taskLoading ? '加载中...' : '刷新数学关卡'}
           </button>
-        ))}
-      </div>
+        </div>
+        <div className="progress-card">
+          <strong>数学进度：已完成 {completedTaskIds.length} / {tasks.length || 8} 关</strong>
+          <span>小老师星星：{stars}</span>
+          {modes[0] && <span>{modes[0].name}</span>}
+        </div>
+        {taskLoading && <p className="loading-text">正在加载数学关卡...</p>}
+        {taskError && <p className="result error">{taskError}</p>}
+        <div className="task-grid">
+          {tasks.map((task, index) => (
+            <article className="task-card" key={task.id}>
+              <div className="task-meta">
+                <span>第 {index + 1} 关</span>
+                <span>{task.knowledge_point}</span>
+                <span>{task.difficulty}</span>
+              </div>
+              <h3>{mathLevelTitles[index] || task.title}</h3>
+              <p>{task.question} <ReadButton text={task.question} /></p>
+              <p className="encourage-text">你能把思路讲给豆豆听吗？</p>
+              {completedTaskIds.includes(task.id) && <p className="completed-badge">已教会豆豆</p>}
+              <button type="button" onClick={() => handleStartTask(task.id)} disabled={taskLoading}>开始讲给豆豆听</button>
+            </article>
+          ))}
+        </div>
+      </section>
+    )
+  }
 
-      {advancedSubject === 'math' && renderMathStemTab()}
-      {advancedSubject === 'physics' && renderScienceStemTab('physics')}
-      {advancedSubject === 'chemistry' && renderScienceStemTab('chemistry')}
-    </section>
-  )
+  const renderAdvancedStemPage = () => {
+    const levelInfo = advancedStemLevelInfo[advancedLevel]
+    return (
+      <section className="advanced-stem-shell" aria-labelledby="advanced-stem-title">
+        <div className="stem-hero">
+          <button type="button" className="secondary-button" onClick={() => setView('home')}>返回首页</button>
+          {renderDoudouTeacher({ compact: true, mood: 'curious', bubble: '今天想探索哪一种数理思考？先选学习阶段吧。' })}
+          <div>
+            <p className="stage">学进阶数理</p>
+            <h1 id="advanced-stem-title">学进阶数理</h1>
+            <small>Advanced STEM Thinking</small>
+            <p>用讲题的方法，学会数学、物理和化学里的思考方式。</p>
+          </div>
+        </div>
+
+        {renderSpeechControls()}
+
+        <div className="level-card-grid">
+          {Object.entries(advancedStemLevelInfo).map(([level, info]) => (
+            <button type="button" className={advancedLevel === level ? 'level-card selected-level' : 'level-card'} onClick={() => handleSelectAdvancedLevel(level)} key={level}>
+              <span aria-hidden="true">{info.emoji}</span>
+              <strong>{info.label}</strong>
+              <small>{info.subtitle}</small>
+            </button>
+          ))}
+        </div>
+
+        <div className="section-header compact-section-header">
+          <div>
+            <p className="stage">{levelInfo.emoji} 当前阶段</p>
+            <h2>{levelInfo.label}</h2>
+            <p>{levelInfo.subtitle}</p>
+          </div>
+        </div>
+
+        <div className="stem-tabs" role="tablist" aria-label="数理学科">
+          {Object.entries(advancedSubjectInfo).map(([id, info]) => (
+            <button type="button" className={advancedSubject === id ? 'active-stem-tab' : 'secondary-button'} onClick={() => handleSelectAdvancedSubject(id)} key={id}>
+              <span>{info.label}</span>
+              <small>{info.english}</small>
+            </button>
+          ))}
+        </div>
+
+        {advancedSubject === 'math' ? renderMathStemTab() : renderRuleStemTab()}
+      </section>
+    )
+  }
 
   const renderUnderstandingProgress = () => {
     const activeCount = Object.values(conceptState || {}).filter(Boolean).length
-    const progressPercent = Math.round((activeCount / 4) * 100)
+    const progressPercent = Math.min(Math.round((activeCount / 4) * 100), 100)
     return (
       <article className="feynman-card">
         <div className="feynman-heading">
@@ -1507,38 +1806,53 @@ function App() {
     <section className="task-section" aria-labelledby="task-card-title">
       <div className="section-header lesson-header">
         <div>
-          <p className="stage">数理小课堂 · 数学思维</p>
+          <p className="stage">小学二年级 · 数学思维</p>
           <h2 id="task-card-title">{selectedTask.title}</h2>
           <small>STEM Little Classroom · Mathematical Thinking</small>
           <p>探索题目背后的数学思路，再讲给豆豆听。</p>
         </div>
-        <button type="button" className="secondary-button" onClick={handleBackToTasks}>
-          返回数学关卡
-        </button>
+        <button type="button" className="secondary-button" onClick={handleBackToTasks}>返回数学关卡</button>
       </div>
+
+      {renderSpeechControls()}
 
       <section className="lesson-layout">
         <aside className="lesson-side">
           {renderDoudouTeacher({
             compact: true,
             mood: chatStage === 'complete' ? 'happy' : 'curious',
-            bubble: chatStage === 'complete'
-              ? '豆豆老师：我学会啦！谢谢你讲给我听。'
-              : '豆豆老师：我有点不懂，正在认真听你讲。',
+            bubble: chatStage === 'complete' ? '豆豆老师：我学会啦！谢谢你讲给我听。' : '豆豆老师：我有点不懂，正在认真听你讲。',
           })}
           <article className="detail-card">
             <div className="task-meta">
               <span>{selectedTask.knowledge_point}</span>
               <span>{selectedTask.difficulty}</span>
             </div>
-            <h3>今天的题目</h3>
+            <h3>今天的题目 <ReadButton text={selectedTask.question} /></h3>
             <p className="question-text">{selectedTask.question}</p>
+            <button type="button" className="secondary-button" onClick={() => { setShowMathLesson(true); setMathLessonStep(0) }}>
+              看动画讲解
+            </button>
+            {showMathLesson && (
+              <AnimatedLesson
+                title="3 盒彩笔动画讲解"
+                lessonSteps={MATH_LEVEL_ONE_ANIMATION}
+                stepIndex={mathLessonStep}
+                onStepChange={setMathLessonStep}
+                onClose={() => {
+                  setShowMathLesson(false)
+                  setMathLessonStep(0)
+                }}
+                autoReadEnabled={autoReadEnabled}
+                onSpeak={handleSpeak}
+              />
+            )}
             <div className="detail-block">
               <h4>讲题目标</h4>
               <p>{selectedTask.teaching_goal}</p>
             </div>
             <div className="misconception-box">
-              <h4>豆豆一开始这样想</h4>
+              <h4>豆豆一开始这样想 <ReadButton text={selectedTask.initial_misconception} /></h4>
               <p>{selectedTask.initial_misconception}</p>
             </div>
           </article>
@@ -1555,22 +1869,29 @@ function App() {
           </section>
 
           <section className="chat-panel" aria-labelledby="chat-title">
+            {(() => {
+              const safeChatProgress = Math.min(Math.max(chatProgress, 0), 100)
+              return (
+                <>
             <div className="chat-header">
               <div>
                 <h3 id="chat-title">讲给豆豆听</h3>
                 <p>{getStageLabel()}</p>
               </div>
-              <div className="progress-status">{chatProgress}%</div>
+              <div className="progress-status">{safeChatProgress}%</div>
             </div>
             <div className="progress-track" aria-label="豆豆理解进度">
-              <div className="progress-fill" style={{ width: `${chatProgress}%` }} />
+              <div className="progress-fill" style={{ width: `${safeChatProgress}%` }} />
             </div>
-            <p className="learning-goal-note">豆豆理解进度：{chatProgress}% · 讲清楚一点，豆豆就更容易学会。</p>
+            <p className="learning-goal-note">豆豆理解进度：{safeChatProgress}% · 讲清楚一点，豆豆就更容易学会。</p>
+                </>
+              )
+            })()}
 
             <div className="message-list">
               {chatMessages.map((message, index) => (
                 <div className={`message ${message.role}`} key={`${message.role}-${index}`}>
-                  <strong>{message.role === 'ai_student' ? '豆豆' : '你'}</strong>
+                  <strong>{message.role === 'ai_student' ? '豆豆' : '你'} {message.role === 'ai_student' && <ReadButton text={message.content} />}</strong>
                   <p>{message.content}</p>
                 </div>
               ))}
@@ -1579,33 +1900,17 @@ function App() {
 
             {chatStage !== 'complete' && (
               <div className="chat-input-area">
-                <textarea
-                  value={chatInput}
-                  onChange={(event) => setChatInput(event.target.value)}
-                  placeholder="把你的讲题思路说给豆豆听吧……"
-                  rows="4"
-                  disabled={chatLoading}
-                />
+                <textarea value={chatInput} onChange={(event) => setChatInput(event.target.value)} placeholder="把你的讲题思路说给豆豆听吧……" rows="4" disabled={chatLoading} />
                 <div className="chat-input-actions">
-                  {speechSupported ? (
-                    <button
-                      type="button"
-                      className={isListening ? 'voice-button listening' : 'voice-button'}
-                      onClick={handleStartSpeechInput}
-                      disabled={chatLoading}
-                    >
+                  {speechInputSupported ? (
+                    <button type="button" className={isListening ? 'voice-button listening' : 'voice-button'} onClick={handleStartSpeechInput} disabled={chatLoading}>
                       {isListening ? '正在听你说……' : '🎙️ 说给豆豆听'}
                     </button>
                   ) : (
                     <span className="speech-fallback">当前浏览器暂不支持语音输入，可以先用键盘输入。</span>
                   )}
-                  <button
-                    type="button"
-                    className="send-button"
-                    onClick={handleSendExplanation}
-                    disabled={chatLoading || !chatInput.trim()}
-                  >
-                    {chatLoading ? '豆豆思考中……' : '讲给豆豆听'}
+                  <button type="button" className="send-button" onClick={handleSendExplanation} disabled={chatLoading || !chatInput.trim()}>
+                    {chatLoading ? '豆豆思考中...' : '讲给豆豆听'}
                   </button>
                 </div>
                 {speechMessage && <p className="speech-message">{speechMessage}</p>}
@@ -1613,17 +1918,11 @@ function App() {
             )}
 
             <div className="chat-actions">
-              <button type="button" onClick={handleCompleteTask} disabled={chatLoading || chatStage === 'complete'}>
-                豆豆学会啦！
-              </button>
-              <button type="button" className="secondary-button" onClick={handleTeachAgain} disabled={chatLoading || chatStage === 'complete'}>
-                我再教你一次
-              </button>
+              <button type="button" onClick={handleCompleteTask} disabled={chatLoading || chatStage === 'complete'}>豆豆学会啦！</button>
+              <button type="button" className="secondary-button" onClick={handleTeachAgain} disabled={chatLoading || chatStage === 'complete'}>我再教你一次</button>
             </div>
 
-            {chatStage === 'complete' && (
-              <p className="completion-note">豆豆已经听懂啦！你获得了 1 颗小老师星星。现在可以看看小老师报告。</p>
-            )}
+            {chatStage === 'complete' && <p className="completion-note">豆豆已经听懂啦！你获得了 1 颗小老师星星。现在可以看看小老师报告。</p>}
             {chatError && <p className="result error">{chatError}</p>}
           </section>
         </div>
@@ -1631,15 +1930,9 @@ function App() {
 
       {chatStage === 'complete' && (
         <section className="report-actions">
-          <button type="button" onClick={handleGenerateReport} disabled={reportLoading}>
-            {reportLoading ? '生成中...' : '生成小老师报告'}
-          </button>
-          <button type="button" className="secondary-button" onClick={handleLoadUnclearBook} disabled={unclearLoading}>
-            {unclearLoading ? '加载中...' : '继续练习'}
-          </button>
-          <button type="button" className="secondary-button" onClick={handleClearUnclearBook} disabled={unclearLoading}>
-            清空练习记录
-          </button>
+          <button type="button" onClick={handleGenerateReport} disabled={reportLoading}>{reportLoading ? '生成中...' : '生成小老师报告'}</button>
+          <button type="button" className="secondary-button" onClick={handleLoadUnclearBook} disabled={unclearLoading}>{unclearLoading ? '加载中...' : '继续练习'}</button>
+          <button type="button" className="secondary-button" onClick={handleClearUnclearBook} disabled={unclearLoading}>清空练习记录</button>
         </section>
       )}
 
@@ -1655,15 +1948,11 @@ function App() {
         <section className="report-panel" aria-labelledby="report-title">
           <div className="section-header">
             <div>
-              <h2 id="report-title">🎉 小老师报告</h2>
+              <h2 id="report-title">🎉 小老师报告 <ReadButton text={`小老师报告。讲解指数 ${report.feynman_score}。${(report.mastered_points || []).join('。')}`} /></h2>
               <p>{report.title} · {report.knowledge_point}</p>
             </div>
-            <div className="score-card">
-              <span>讲解指数</span>
-              <strong>{report.feynman_score}</strong>
-            </div>
+            <div className="score-card"><span>讲解指数</span><strong>{report.feynman_score}</strong></div>
           </div>
-
           <div className="dimension-grid">
             <div><span>答案正确性</span><strong>{report.dimensions.answer_correctness}</strong></div>
             <div><span>概念解释力</span><strong>{report.dimensions.concept_explanation}</strong></div>
@@ -1671,32 +1960,26 @@ function App() {
             <div><span>迁移表达力</span><strong>{report.dimensions.transfer_ability}</strong></div>
             <div><span>表达清晰度</span><strong>{report.dimensions.expression_clarity}</strong></div>
           </div>
-
           <div className="report-columns">
             <div className="report-block mastered">
               <h3>豆豆已经听懂了这些</h3>
-              <ul>{report.mastered_points.map((point) => <li key={point}>{point}</li>)}</ul>
+              <ul>{(report.mastered_points || []).map((point) => <li key={point}>{point}</li>)}</ul>
             </div>
             <div className="report-block unclear">
               <h3>下次还可以讲得更清楚</h3>
-              <ul>{report.unclear_points.map((point) => <li key={point}>{point}</li>)}</ul>
+              <ul>{(report.unclear_points || []).map((point) => <li key={point}>{point}</li>)}</ul>
             </div>
           </div>
-
           <div className="report-block">
             <h3>下一个小任务</h3>
             <p>{report.next_suggestion}</p>
           </div>
-
           <details className="report-block parent-summary">
             <summary>给家长看的学习小结</summary>
             <p>{report.parent_summary}</p>
           </details>
-
           <div className="recommendation-actions">
-            <button type="button" onClick={handleRecommendNextTask} disabled={recommendationLoading}>
-              {recommendationLoading ? '推荐中...' : '推荐下一关'}
-            </button>
+            <button type="button" onClick={handleRecommendNextTask} disabled={recommendationLoading}>{recommendationLoading ? '推荐中...' : '推荐下一关'}</button>
           </div>
         </section>
       )}
@@ -1711,14 +1994,14 @@ function App() {
             </div>
             <button type="button" onClick={handleStartRecommendedTask}>开始下一关</button>
           </div>
-          <p className="question-text">{recommendation.task.question}</p>
+          <p className="question-text">{recommendation.task.question} <ReadButton text={recommendation.task.question} /></p>
           <div className="report-block">
             <h3>为什么推荐这一关</h3>
             <p>{recommendation.reason}</p>
           </div>
           <div className="report-block mastered">
             <h3>下一关讲题重点</h3>
-            <ul>{recommendation.focus.map((item) => <li key={item}>{item}</li>)}</ul>
+            <ul>{(recommendation.focus || []).map((item) => <li key={item}>{item}</li>)}</ul>
           </div>
         </section>
       )}
@@ -1731,9 +2014,7 @@ function App() {
               <h2 id="unclear-title">🌱 继续练习</h2>
               <p>这些地方豆豆还想再听你讲一讲。</p>
             </div>
-            <button type="button" className="secondary-button" onClick={() => setShowUnclearBook(false)}>
-              先收起来
-            </button>
+            <button type="button" className="secondary-button" onClick={() => setShowUnclearBook(false)}>先收起来</button>
           </div>
           {unclearBook.length === 0 ? (
             <p className="empty-note">这里还是空的。完成一次讲题报告后，会出现新的练习小目标。</p>
@@ -1743,7 +2024,7 @@ function App() {
                 <article className="unclear-item" key={item.id}>
                   <h3>{item.title}</h3>
                   <p><strong>知识点：</strong>{item.knowledge_point}</p>
-                  <p><strong>想再练：</strong>{item.reason}</p>
+                  <p><strong>想再练：</strong>{item.reason} <ReadButton text={item.reason} /></p>
                   <p><strong>建议：</strong>{item.suggestion}</p>
                 </article>
               ))}
@@ -1756,7 +2037,7 @@ function App() {
 
   const renderTaskDebugPanel = () => (
     <section className="debug-panel" aria-labelledby="task-debug-title">
-      <button type="button" className="debug-toggle" onClick={() => setShowDebugPanel((isOpen) => !isOpen)}>
+      <button type="button" className="debug-toggle" onClick={() => setShowDebugPanel((open) => !open)}>
         {showDebugPanel ? '收起开发调试' : '开发调试'}
       </button>
       {showDebugPanel && (
@@ -1772,11 +2053,7 @@ function App() {
           {lastChatMeta && (
             <div className="debug-tip">
               <strong>最近一次豆豆回复</strong>
-              <p>
-                status={lastChatMeta.status || '-'}；retry_used={String(lastChatMeta.retryUsed)}；
-                quality={lastChatMeta.debug?.quality || '-'}；next_stage={lastChatMeta.debug?.next_stage || '-'}；
-                goal_type={lastChatMeta.goalType || lastChatMeta.debug?.goal_type || '-'}
-              </p>
+              <p>status={lastChatMeta.status || '-'}；retry_used={String(lastChatMeta.retryUsed)}；quality={lastChatMeta.debug?.quality || '-'}；next_stage={lastChatMeta.debug?.next_stage || '-'}；goal_type={lastChatMeta.goalType || '-'}</p>
               {lastChatMeta.goalText && <p>goal_text：{lastChatMeta.goalText}</p>}
               {lastChatMeta.llmTrace && (
                 <div className="llm-trace-box">
@@ -1796,67 +2073,9 @@ function App() {
                   <p><strong>Final displayed reply：</strong>{summarizeText(lastChatMeta.finalReply || '无', 240)}</p>
                 </div>
               )}
-              {lastChatMeta.debug?.concept_state && (
-                <pre className="result success">{JSON.stringify(lastChatMeta.debug.concept_state, null, 2)}</pre>
-              )}
+              {lastChatMeta.debug?.concept_state && <pre className="result success">{JSON.stringify(lastChatMeta.debug.concept_state, null, 2)}</pre>}
             </div>
           )}
-        </div>
-      )}
-    </section>
-  )
-
-  const renderHomeDebugPanel = () => (
-    <section className="debug-panel" aria-labelledby="debug-title">
-      <button type="button" className="debug-toggle" onClick={() => setShowDebugPanel((isOpen) => !isOpen)}>
-        {showDebugPanel ? '收起开发调试' : '开发调试'}
-      </button>
-      {showDebugPanel && (
-        <div className="debug-content">
-          <div className="section-header">
-            <div>
-              <h2 id="debug-title">本地调试面板</h2>
-              <p>检查后端、DeepSeek 配置和真实连接状态。</p>
-            </div>
-            <div className="debug-mode-pill">儿童主流程：Smart Doudou</div>
-          </div>
-          <div className="debug-actions">
-            <button type="button" onClick={handleHealthCheck} disabled={healthLoading}>
-              {healthLoading ? '检查中...' : '检查后端连接'}
-            </button>
-            <button type="button" onClick={handleCheckLlmStatus} disabled={llmStatusLoading}>
-              {llmStatusLoading ? '检查中...' : '检查 DeepSeek 配置'}
-            </button>
-            <button type="button" className="secondary-button" onClick={handlePingLlm} disabled={llmPingLoading}>
-              {llmPingLoading ? '测试中...' : '测试 DeepSeek 连接'}
-            </button>
-          </div>
-          <p className="api-base">API 地址：{API_BASE_URL}</p>
-          {healthError && <p className="result error">{healthError}</p>}
-          {health && <pre className="result success">{JSON.stringify(health, null, 2)}</pre>}
-          {llmStatusError && <p className="result error">{llmStatusError}</p>}
-          {llmStatus && (
-            <div className="debug-grid">
-              <div><span>配置状态</span><strong>{llmStatus.status}</strong></div>
-              <div><span>.env</span><strong>{llmStatus.config.env_exists ? '已找到' : '未找到'}</strong></div>
-              <div><span>API Key</span><strong>{llmStatus.config.has_api_key ? '已读取' : '未读取'}</strong></div>
-              <div><span>Key preview</span><strong>{llmStatus.config.api_key_preview || '未读取'}</strong></div>
-              <div><span>Base URL</span><strong>{llmStatus.config.base_url || '未配置'}</strong></div>
-              <div><span>Model</span><strong>{llmStatus.config.model_name || '未配置'}</strong></div>
-            </div>
-          )}
-          {llmPingError && <p className="result error">{llmPingError}</p>}
-          {llmPing && (
-            <div className={llmPing.status === 'llm' ? 'result success' : 'result error'}>
-              <p><strong>Ping 状态：</strong>{llmPing.status}</p>
-              {llmPing.reply && <p><strong>DeepSeek 回复：</strong>{llmPing.reply}</p>}
-              {llmPing.error && <p><strong>错误原因：</strong>{summarizeText(llmPing.error)}</p>}
-            </div>
-          )}
-          <div className="debug-tip">
-            <strong>DeepSeek 多轮稳定性测试</strong>
-            <p>后端可运行 <code>python tests\run_llm_regression.py</code> 验证 explain / follow_up / restate 三个阶段。</p>
-          </div>
         </div>
       )}
     </section>
@@ -1865,10 +2084,7 @@ function App() {
   return (
     <main className="app-shell">
       <header className="top-bar">
-        <div className="brand-mark">
-          <span aria-hidden="true">🌟</span>
-          <strong>小老师 AI</strong>
-        </div>
+        <div className="brand-mark"><span aria-hidden="true">🌟</span><strong>小老师 AI</strong></div>
         <p>幼儿园启蒙 · 学进阶数理 · 本地学习版</p>
       </header>
 
@@ -1877,10 +2093,7 @@ function App() {
           <section className="hero-panel home-teacher-hero">
             <div className="home-teacher-stage">
               <p className="stage">本地学习版本</p>
-              {renderDoudouTeacher({
-                mood: 'happy',
-                bubble: '豆豆老师：今天想学什么？选一个，我们一起开始吧！',
-              })}
+              {renderDoudouTeacher({ mood: 'happy', bubble: '今天想学什么？选一个，我们一起开始吧！' })}
               <div className="stage-choice-panel home-dialogue-panel" aria-label="学习阶段选择">
                 <button type="button" className="stage-choice-card dialogue-entry kindergarten-entry" onClick={handleOpenKindergarten}>
                   <span aria-hidden="true">🎨 ⭐ 🍎</span>
@@ -1898,15 +2111,15 @@ function App() {
               {health && <p className="soft-note">后端连接正常，可以开始学习啦。</p>}
             </div>
           </section>
-          {renderAssessmentModule()}
+          {renderLearningRecord()}
           {renderHomeDebugPanel()}
         </>
       )}
 
-      {view === 'advancedStem' && renderAdvancedStemPage()}
       {view === 'kindergartenHome' && renderKindergartenHome()}
       {view === 'kindergartenActivity' && renderKindergartenActivity()}
       {view === 'kindergartenGame' && renderKindergartenStarGame()}
+      {view === 'advancedStem' && renderAdvancedStemPage()}
       {view === 'taskCard' && selectedTask && renderTaskCard()}
     </main>
   )
