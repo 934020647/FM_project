@@ -184,6 +184,14 @@ const getMathSeriesMeta = (index) => {
   return { title: '生活应用系列', step: index - 3, total: 4 }
 }
 
+const coverWelcomeOptions = [
+  '你好呀～\n点一下，\n我们一起开始学习吧！',
+  '今天一起拿星星吧！',
+  '准备好了吗？',
+  '讲给豆豆听吧！',
+  '我会一直陪着你！',
+]
+
 function App() {
   const [view, setView] = useState('cover')
   const [showDebugPanel, setShowDebugPanel] = useState(false)
@@ -192,6 +200,7 @@ function App() {
   const [showParentLock, setShowParentLock] = useState(false)
   const [modelPreference, setModelPreference] = useState(() => localStorage.getItem('fm_model_preference') || 'pro')
   const [gameEnabled, setGameEnabled] = useState(() => localStorage.getItem('fm_game_enabled') !== 'false')
+  const [coverWelcome, setCoverWelcome] = useState(coverWelcomeOptions[0])
 
   const [health, setHealth] = useState(null)
   const [healthLoading, setHealthLoading] = useState(false)
@@ -348,6 +357,9 @@ function App() {
       if (scienceStage === 'choice') text = `${scienceSelectedActivity.scene} ${scienceSelectedActivity.question}`
       if (scienceDoudouReply) text = scienceDoudouReply
     }
+    if (view === 'cover') {
+      text = coverWelcome
+    }
 
     const key = `${view}:${kindergartenStep}:${scienceStage}:${text}`
     if (text && key !== lastAutoReadRef.current) {
@@ -363,6 +375,7 @@ function App() {
     scienceSelectedActivity,
     scienceStage,
     scienceDoudouReply,
+    coverWelcome,
   ])
 
   useEffect(() => {
@@ -398,6 +411,12 @@ function App() {
     if (!ok && !options.silentUnsupported) {
       setReadMessage('当前浏览器暂不支持朗读，可以让家长帮忙读一读。')
     }
+  }
+
+  const handleCoverSpeak = () => {
+    const next = coverWelcomeOptions[Math.floor(Math.random() * coverWelcomeOptions.length)]
+    setCoverWelcome(next)
+    handleSpeak(next)
   }
 
   const ReadButton = ({ text, label = '🔊' }) => (
@@ -1388,7 +1407,7 @@ function App() {
         <strong>小游戏机会：{gameTickets}</strong>
         <p>{gameTickets > 0 ? '可以玩一次“接住小星星”。' : '再获得几颗小星星，就能玩小游戏啦！'}</p>
       </div>
-      {gameTickets > 0 && <button type="button" onClick={handleOpenStarGame}>玩一次接住小星星</button>}
+      {gameTickets > 0 && <button type="button" className="warm-primary" onClick={handleOpenStarGame}>玩一次接住小星星</button>}
       <button type="button" className="testing-button" onClick={handleAddKindergartenTestStars}>
         仅测试：增加 5 颗星
       </button>
@@ -1708,7 +1727,7 @@ function App() {
         )}
         {starGameCompleted && (
           <div className="star-game-actions">
-            <button type="button" onClick={startStarGameRound} disabled={gameTickets <= 0}>再玩一次</button>
+            <button type="button" className="warm-primary" onClick={startStarGameRound} disabled={gameTickets <= 0}>再玩一次</button>
             <button type="button" className="secondary-button" onClick={() => setView('kindergartenHome')}>回到启蒙任务</button>
           </div>
         )}
@@ -1744,7 +1763,7 @@ function App() {
                   <div className="task-meta">{activity.feynmanFocus.map((item) => <span key={item}>{item}</span>)}</div>
                   <p className="encourage-text">可以看动画，再讲给豆豆听。</p>
                   {completedScienceIds.includes(activity.id) && <p className="completed-badge">豆豆已经学过这一关</p>}
-                  <button type="button" onClick={() => handleOpenScienceLevel(activity)}>进入这一关</button>
+                  <button type="button" className="warm-primary" onClick={() => handleOpenScienceLevel(activity)}>进入这一关</button>
                 </article>
               ))}
             </div>
@@ -1827,7 +1846,7 @@ function App() {
             )}
             {scienceStage === 'restate' && (
               <div className="chat-actions">
-                <button type="button" onClick={handleCompleteScienceLoop}>去换一换</button>
+                <button type="button" className="warm-primary" onClick={handleCompleteScienceLoop}>去换一换</button>
                 <button type="button" className="secondary-button" onClick={() => setScienceStage('explain')}>我再讲一次</button>
               </div>
             )}
@@ -1909,7 +1928,7 @@ function App() {
               <p className="encourage-text">支持动画讲解 · 讲题对话 · 小老师报告</p>
               <p className="encourage-text">你能把思路讲给豆豆听吗？</p>
               {completedTaskIds.includes(task.id) && <p className="completed-badge">已教会豆豆</p>}
-              <button type="button" onClick={() => handleStartTask(task.id)} disabled={taskLoading}>开始讲给豆豆听</button>
+              <button type="button" className="warm-primary" onClick={() => handleStartTask(task.id)} disabled={taskLoading}>开始讲给豆豆听</button>
             </article>
           ))}
         </div>
@@ -2142,7 +2161,7 @@ function App() {
             )}
 
             <div className="chat-actions">
-              <button type="button" onClick={handleCompleteTask} disabled={chatLoading || chatStage === 'complete'}>豆豆学会啦！</button>
+              <button type="button" className="warm-primary" onClick={handleCompleteTask} disabled={chatLoading || chatStage === 'complete'}>豆豆学会啦！</button>
               <button type="button" className="secondary-button" onClick={handleTeachAgain} disabled={chatLoading || chatStage === 'complete'}>我再教你一次</button>
             </div>
 
@@ -2204,7 +2223,7 @@ function App() {
           </details>
           <div className="recommendation-actions">
             <NextStepHint text="下一步：推荐下一关" mood="happy" onSpeak={handleSpeak} />
-            <button type="button" onClick={handleRecommendNextTask} disabled={recommendationLoading}>{recommendationLoading ? '推荐中...' : '推荐下一关'}</button>
+            <button type="button" className="warm-primary" onClick={handleRecommendNextTask} disabled={recommendationLoading}>{recommendationLoading ? '推荐中...' : '推荐下一关'}</button>
           </div>
         </section>
       )}
@@ -2217,7 +2236,7 @@ function App() {
               <h2 id="recommendation-title">推荐下一关：{recommendation.task.title}</h2>
               <p>{recommendation.task.knowledge_point} · {recommendation.task.difficulty}</p>
             </div>
-            <button type="button" onClick={handleStartRecommendedTask}>开始下一关</button>
+            <button type="button" className="warm-primary" onClick={handleStartRecommendedTask}>开始下一关</button>
           </div>
           <p className="question-text">{recommendation.task.question} <ReadButton text={recommendation.task.question} /></p>
           <div className="report-block">
@@ -2308,29 +2327,82 @@ function App() {
 
   const renderCoverPage = () => (
     <section className="cover-page" aria-labelledby="cover-title">
-      <div className="cover-stars" aria-hidden="true">
-        <span>⭐</span>
-        <span>✨</span>
-        <span>🌟</span>
+      <div className="cover-sky" aria-hidden="true">
+        <span className="cover-cloud cloud-one" />
+        <span className="cover-cloud cloud-two" />
+        <span className="cover-float f-star">⭐</span>
+        <span className="cover-float f-rainbow">🌈</span>
+        <span className="cover-float f-apple">🍎</span>
+        <span className="cover-float f-book">📚</span>
+        <span className="cover-float f-bear">🧸</span>
+        <span className="cover-float f-butterfly">🦋</span>
+        <span className="cover-float f-rocket">🚀</span>
+        <span className="cover-float f-spark">✨</span>
       </div>
+
+      <div className="cover-brand">
+        <span className="cover-brand-face" aria-hidden="true">😄</span>
+        <span>
+          <strong>豆豆老师</strong>
+          <small>Feynman AI Learning</small>
+        </span>
+      </div>
+
+      <div className="cover-mascot-zone">
+        <div className="cover-speech-card">
+          <button type="button" className="cover-sound-button" onClick={handleCoverSpeak} aria-label="朗读豆豆欢迎语">
+            🔊
+          </button>
+          <strong>你好呀～</strong>
+          <p>{coverWelcome}</p>
+        </div>
+        <div className="cover-doudou" aria-label="豆豆老师卡通形象">
+          <span className="cover-doudou-ear left" />
+          <span className="cover-doudou-ear right" />
+          <div className="cover-doudou-head">
+            <span className="cover-doudou-eye left" />
+            <span className="cover-doudou-eye right" />
+            <span className="cover-doudou-brow left" />
+            <span className="cover-doudou-brow right" />
+            <span className="cover-doudou-muzzle" />
+            <span className="cover-doudou-nose" />
+            <span className="cover-doudou-mouth" />
+            <span className="cover-doudou-cheek left" />
+            <span className="cover-doudou-cheek right" />
+          </div>
+          <div className="cover-doudou-body">
+            <span className="cover-doudou-star">⭐</span>
+          </div>
+          <span className="cover-doudou-hand left" />
+          <span className="cover-doudou-hand right" />
+          <span className="cover-doudou-foot left" />
+          <span className="cover-doudou-foot right" />
+        </div>
+      </div>
+
       <div className="cover-copy">
         <p className="cover-kicker">启蒙认知 × 数理思维 × 费曼学习法</p>
         <h1 id="cover-title">豆豆老师</h1>
-        <p className="cover-subtitle">让孩子用讲给豆豆听的方式，真正学懂知识</p>
+        <p className="cover-subtitle">
+          让孩子用讲给豆豆听的方式，<br />
+          真正学懂知识
+        </p>
+        <div className="cover-feature-row" aria-label="产品亮点">
+          <span><b>🎙️</b>好听的声音</span>
+          <span><b>▶️</b>有趣的动画</span>
+          <span><b>⭐</b>完成任务</span>
+          <span><b>🧠</b>讲给豆豆听</span>
+        </div>
         <button type="button" className="cover-start-button" onClick={() => setView('home')}>
           点击体验
         </button>
+        <small className="cover-age-note">适合 3-8 岁小朋友</small>
       </div>
-      <div className="cover-mascot-wrap">
-        <DoudouMascot
-          mood="happy"
-          speech="嗨！我是豆豆老师，点一下就开始啦！"
-          size="cover"
-          onSpeak={() => handleSpeak('嗨！我是豆豆老师，点一下就开始啦！')}
-        />
-        <div className="cover-bubble one" aria-hidden="true">🎈</div>
-        <div className="cover-bubble two" aria-hidden="true">📚</div>
-        <div className="cover-bubble three" aria-hidden="true">🧮</div>
+
+      <div className="cover-ground" aria-hidden="true">
+        <span className="cover-trophy">🏆</span>
+        <span className="cover-pinwheel">🌸</span>
+        <span className="cover-flower">🌼</span>
       </div>
     </section>
   )
