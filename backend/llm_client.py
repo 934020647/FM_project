@@ -11,6 +11,10 @@ from openai import OpenAI
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 DEFAULT_MODEL_NAME = "deepseek-v4-flash"
+SUPPORTED_MODELS = {
+    "pro": "deepseek-v4-pro",
+    "flash": "deepseek-v4-flash",
+}
 DEFAULT_TEMPERATURE = 1.0
 DEFAULT_TIMEOUT_SECONDS = 90.0
 DEFAULT_GUARD_TIMEOUT_SECONDS = 105.0
@@ -48,6 +52,13 @@ def is_llm_configured() -> bool:
     return bool(load_llm_config().api_key)
 
 
+def resolve_model_name(model_preference: str | None = None) -> str:
+    preference = (model_preference or "").strip().lower()
+    if preference in SUPPORTED_MODELS:
+        return SUPPORTED_MODELS[preference]
+    return load_llm_config().model_name
+
+
 def get_llm_config_status() -> dict:
     config = load_llm_config()
     return {
@@ -57,6 +68,11 @@ def get_llm_config_status() -> dict:
         "api_key_preview": _preview_api_key(config.api_key),
         "base_url": config.base_url if config.base_url else None,
         "model_name": config.model_name if config.model_name else None,
+        "default_model_name": config.model_name if config.model_name else None,
+        "supported_models": [
+            {"id": "pro", "name": SUPPORTED_MODELS["pro"], "label": "高质量 Pro"},
+            {"id": "flash", "name": SUPPORTED_MODELS["flash"], "label": "快速 Flash"},
+        ],
         "temperature": DEFAULT_TEMPERATURE,
         "timeout_seconds": DEFAULT_TIMEOUT_SECONDS,
         "reasoning_effort": DEFAULT_REASONING_EFFORT,
@@ -69,6 +85,7 @@ def call_llm(
     temperature: float = 1.0,
     max_tokens: int = DEFAULT_MAX_TOKENS,
     response_format: dict | None = None,
+    model_preference: str | None = None,
 ) -> str:
     executor = ThreadPoolExecutor(max_workers=1)
     future = executor.submit(
@@ -77,6 +94,7 @@ def call_llm(
         temperature,
         max_tokens,
         response_format,
+        model_preference,
     )
 
     try:
@@ -95,6 +113,7 @@ def call_llm_debug(
     temperature: float = 1.0,
     max_tokens: int = DEFAULT_MAX_TOKENS,
     response_format: dict | None = None,
+    model_preference: str | None = None,
 ) -> dict:
     executor = ThreadPoolExecutor(max_workers=1)
     future = executor.submit(
@@ -103,6 +122,7 @@ def call_llm_debug(
         temperature,
         max_tokens,
         response_format,
+        model_preference,
     )
 
     try:
@@ -115,7 +135,7 @@ def call_llm_debug(
             "content_length": 0,
             "error": f"LLM call timed out after {DEFAULT_GUARD_TIMEOUT_SECONDS} seconds.",
             "finish_reason": None,
-            "model": load_llm_config().model_name,
+            "model": resolve_model_name(model_preference),
             "usage": {},
             "raw_has_choices": False,
             "raw_choice_count": 0,
@@ -129,8 +149,10 @@ def _call_llm_once(
     temperature: float,
     max_tokens: int,
     response_format: dict | None,
+    model_preference: str | None,
 ) -> str:
     config = load_llm_config()
+    model_name = resolve_model_name(model_preference)
 
     if not config.api_key:
         raise LLMCallError(
@@ -144,7 +166,7 @@ def _call_llm_once(
             timeout=DEFAULT_TIMEOUT_SECONDS,
         )
         request_kwargs = {
-            "model": config.model_name,
+            "model": model_name,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
@@ -173,8 +195,10 @@ def _call_llm_debug_once(
     temperature: float,
     max_tokens: int,
     response_format: dict | None,
+    model_preference: str | None,
 ) -> dict:
     config = load_llm_config()
+    model_name = resolve_model_name(model_preference)
 
     if not config.api_key:
         return {
@@ -183,7 +207,7 @@ def _call_llm_debug_once(
             "content_length": 0,
             "error": f"DEEPSEEK_API_KEY is not configured. env_path={ENV_PATH}, env_exists={ENV_PATH.exists()}",
             "finish_reason": None,
-            "model": config.model_name,
+            "model": model_name,
             "usage": {},
             "raw_has_choices": False,
             "raw_choice_count": 0,
@@ -196,7 +220,7 @@ def _call_llm_debug_once(
             timeout=DEFAULT_TIMEOUT_SECONDS,
         )
         request_kwargs = {
-            "model": config.model_name,
+            "model": model_name,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
@@ -214,7 +238,7 @@ def _call_llm_debug_once(
             "content_length": 0,
             "error": _sanitize_error_message(error, config.api_key),
             "finish_reason": None,
-            "model": config.model_name,
+            "model": model_name,
             "usage": {},
             "raw_has_choices": False,
             "raw_choice_count": 0,
@@ -240,7 +264,7 @@ def _call_llm_debug_once(
         "content_length": len(content),
         "error": None if content else "LLM returned empty content.",
         "finish_reason": getattr(first_choice, "finish_reason", None) if first_choice else None,
-        "model": getattr(response, "model", None) or config.model_name,
+        "model": getattr(response, "model", None) or model_name,
         "usage": usage_data,
         "raw_has_choices": bool(choices),
         "raw_choice_count": len(choices),

@@ -1,6 +1,6 @@
 import re
 
-from llm_client import call_llm, call_llm_debug, load_llm_config
+from llm_client import call_llm, call_llm_debug, load_llm_config, resolve_model_name
 from services.task_service import find_task
 
 
@@ -13,7 +13,7 @@ HISTORY_AWARE_PROMPT_VARIANT = "history_aware_doudou_v1"
 MAX_HISTORY_TURNS = 8
 
 
-def build_llm_chat_reply(task_id, messages, stage, action="send_message"):
+def build_llm_chat_reply(task_id, messages, stage, action="send_message", model_preference=None):
     task = find_task(task_id)
     if task is None:
         return None
@@ -44,12 +44,16 @@ def build_llm_chat_reply(task_id, messages, stage, action="send_message"):
     history_context = _build_history_context(messages)
 
     if _should_use_rule_response(classification, decision):
-        return _rule_response(task, decision, classification)
+        return _rule_response(task, decision, classification, model_preference=model_preference)
 
     prompt_messages = _build_messages(task, latest_input, classification, decision, messages, history_context)
 
     try:
-        llm_result = _call_chat_llm_debug(prompt_messages, max_tokens=CHAT_MAX_TOKENS)
+        llm_result = _call_chat_llm_debug(
+            prompt_messages,
+            max_tokens=CHAT_MAX_TOKENS,
+            model_preference=model_preference,
+        )
         cleaned_reply = _clean_reply(llm_result["content"])
         similar_retry_used = False
         if is_too_similar_to_recent_ai(cleaned_reply, messages):
@@ -57,7 +61,11 @@ def build_llm_chat_reply(task_id, messages, stage, action="send_message"):
                 task, latest_input, classification, decision, messages, history_context, cleaned_reply
             )
             try:
-                retry_result = _call_chat_llm_debug(retry_messages, max_tokens=CHAT_MAX_TOKENS)
+                retry_result = _call_chat_llm_debug(
+                    retry_messages,
+                    max_tokens=CHAT_MAX_TOKENS,
+                    model_preference=model_preference,
+                )
                 llm_result = retry_result
                 prompt_messages = retry_messages
                 cleaned_reply = _clean_reply(retry_result["content"])
@@ -79,6 +87,7 @@ def build_llm_chat_reply(task_id, messages, stage, action="send_message"):
                 prompt_messages=prompt_messages,
                 history_context=history_context,
                 similar_retry_used=similar_retry_used,
+                model_preference=model_preference,
             ),
         )
     except Exception as first_error:
@@ -91,11 +100,16 @@ def build_llm_chat_reply(task_id, messages, stage, action="send_message"):
                 prompt_messages=prompt_messages,
                 retry_used=False,
                 raw_content_empty=False,
+                model_preference=model_preference,
             )
 
         retry_messages = _build_retry_messages(task, latest_input, classification, decision)
         try:
-            retry_result = _call_chat_llm_debug(retry_messages, max_tokens=CHAT_MAX_TOKENS)
+            retry_result = _call_chat_llm_debug(
+                retry_messages,
+                max_tokens=CHAT_MAX_TOKENS,
+                model_preference=model_preference,
+            )
             cleaned_reply = _clean_reply(retry_result["content"])
             repair_result = _repair_reply_for_goal(cleaned_reply, task, classification, decision)
             return _llm_response(
@@ -112,6 +126,7 @@ def build_llm_chat_reply(task_id, messages, stage, action="send_message"):
                     prompt_messages=retry_messages,
                     history_context=history_context,
                     similar_retry_used=False,
+                    model_preference=model_preference,
                 ),
             )
         except Exception as retry_error:
@@ -123,6 +138,7 @@ def build_llm_chat_reply(task_id, messages, stage, action="send_message"):
                 prompt_messages=retry_messages,
                 retry_used=True,
                 raw_content_empty=_is_empty_content_error(retry_error),
+                model_preference=model_preference,
             )
 
 
@@ -1052,19 +1068,21 @@ def _user_message_count(messages):
     return sum(1 for message in messages if message.get("role") in {"student_teacher", "user"})
 
 
-def _call_chat_llm(prompt_messages, max_tokens):
+def _call_chat_llm(prompt_messages, max_tokens, model_preference=None):
     return call_llm(
         prompt_messages,
         temperature=1.0,
         max_tokens=max_tokens,
+        model_preference=model_preference,
     )
 
 
-def _call_chat_llm_debug(prompt_messages, max_tokens):
+def _call_chat_llm_debug(prompt_messages, max_tokens, model_preference=None):
     result = call_llm_debug(
         prompt_messages,
         temperature=1.0,
         max_tokens=max_tokens,
+        model_preference=model_preference,
     )
     if not result.get("ok"):
         raise ValueError(result.get("error") or "LLM call returned empty content.")
@@ -1105,12 +1123,13 @@ def _build_llm_trace(
     prompt_messages,
     history_context,
     similar_retry_used,
+    model_preference=None,
 ):
     prompt_chars = sum(len(message.get("content", "")) for message in prompt_messages)
     return {
         "used_llm": True,
         "llm_raw_reply": llm_result.get("content", ""),
-        "model_name": llm_result.get("model") or load_llm_config().model_name,
+        "model_name": llm_result.get("model") or resolve_model_name(model_preference),
         "final_reply_source": repair_result["final_reply_source"],
         "repair_applied": repair_result["repair_applied"],
         "repair_reason": repair_result["repair_reason"],
@@ -1128,11 +1147,11 @@ def _build_llm_trace(
     }
 
 
-def _fallback_trace(fallback_reason, error, retry_used, prompt_variant):
+def _fallback_trace(fallback_reason, error, retry_used, prompt_variant, model_preference=None):
     return {
         "used_llm": False,
         "llm_raw_reply": "",
-        "model_name": load_llm_config().model_name,
+        "model_name": resolve_model_name(model_preference),
         "final_reply_source": "mock_fallback",
         "repair_applied": False,
         "repair_reason": None,
@@ -1151,6 +1170,15 @@ def _fallback_trace(fallback_reason, error, retry_used, prompt_variant):
 
 
 def _llm_response(reply, decision, classification, prompt_messages, retry_used, llm_trace):
+    debug = _build_debug(
+        decision=decision,
+        classification=classification,
+        prompt_messages=prompt_messages,
+        reply=reply,
+        retry_used=retry_used,
+        raw_content_empty=False,
+    )
+    debug["model_name"] = llm_trace.get("model_name") or debug.get("model_name")
     return {
         "reply": reply,
         "next_stage": decision["next_stage"],
@@ -1162,14 +1190,7 @@ def _llm_response(reply, decision, classification, prompt_messages, retry_used, 
         "current_learning_goal": _learning_goal_label(decision["goal"]),
         "retry_used": retry_used,
         "llm_trace": llm_trace,
-        "debug": _build_debug(
-            decision=decision,
-            classification=classification,
-            prompt_messages=prompt_messages,
-            reply=reply,
-            retry_used=retry_used,
-            raw_content_empty=False,
-        ),
+        "debug": debug,
     }
 
 
@@ -1181,6 +1202,7 @@ def _fallback_response(
     prompt_messages,
     retry_used,
     raw_content_empty,
+    model_preference=None,
 ):
     reply = _deterministic_reply(task, classification, decision)
     prompt_variant = _prompt_variant_for_quality(classification["quality"])
@@ -1201,6 +1223,7 @@ def _fallback_response(
             error=error,
             retry_used=retry_used,
             prompt_variant=prompt_variant,
+            model_preference=model_preference,
         ),
         "debug": _build_debug(
             decision=decision,
@@ -1217,7 +1240,7 @@ def _should_use_rule_response(classification, decision):
     return classification["quality"] == "empty"
 
 
-def _rule_response(task, decision, classification):
+def _rule_response(task, decision, classification, model_preference=None):
     reply = _deterministic_reply(task, classification, decision)
     return {
         "reply": reply,
@@ -1233,7 +1256,7 @@ def _rule_response(task, decision, classification):
         "llm_trace": {
             "used_llm": False,
             "llm_raw_reply": None,
-            "model_name": load_llm_config().model_name,
+            "model_name": resolve_model_name(model_preference),
             "final_reply_source": "rule_draft",
             "repair_applied": False,
             "repair_reason": None,

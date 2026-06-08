@@ -1581,3 +1581,190 @@ Codex 内置浏览器可能不支持真实浏览器语音 API；真实语音回�
 
 当前仍不做数据库、登录、部署、后端 TTS、后端语音识别、AI 视频生成或真实视频文件。
 
+## 本阶段更新：模型切换、家长控制、系列进度与真实点击回归
+
+本阶段继续增量开发，保留幼儿园启蒙、小学二年级数学闭环、DeepSeek 调用、mock fallback、诊断报告、继续练习和推荐下一题。
+
+### DeepSeek 模型切换
+
+- 默认模型仍从 `backend/.env` 的 `MODEL_NAME` 读取；
+- 前端调试面板和家长控制面板可以切换 `Pro` / `Flash`；
+- `POST /api/llm_chat` 和 `POST /api/llm_evaluate` 支持请求字段 `model_preference`；
+- `model_preference=pro` 会使用 `deepseek-v4-pro`；
+- `model_preference=flash` 会使用 `deepseek-v4-flash`；
+- `/api/llm/status` 会返回 `supported_models`、`default_model_name` 和实际读取的 `model_name`；
+- `/api/llm/ping` 可用于确认当前模型是否可达。
+
+关键代码位置：
+
+```text
+Model config read location: backend/llm_client.py
+Model preference mapping: backend/llm_client.py -> resolve_model_name()
+Chat prompt location: backend/services/llm_chat_service.py -> build_doudou_chat_prompt()
+Dialogue history compression location: backend/services/llm_chat_service.py -> build_compact_dialogue_context()
+Reply similarity check location: backend/services/llm_chat_service.py -> is_too_similar_to_recent_ai()
+```
+
+### 对话历史和讲题质量
+
+- 小学二年级数学 DeepSeek prompt 继续使用 `history_aware_doudou_v1`；
+- 每次模型调用会注入压缩后的最近对话历史；
+- 开发调试面板可查看 `used_history`、`history_turns_used`、`prompt_variant`、`model_name`、`final_reply_source`；
+- 如果模型回复和豆豆上一轮过于相似，后端会尝试一次轻量重试。
+
+### 首页和学习记录
+
+- 首页主界面只保留两个清晰入口：`幼儿园启蒙` 和 `我想学数理`；
+- 学习记录改为独立入口卡片，不再默认展开；
+- 后端健康检查和 DeepSeek ping 收进 `开发调试` 折叠面板；
+- 家长控制入口展示小游戏开关和当前模型模式。
+
+### 家长控制与小游戏
+
+- 家长控制中可关闭或开启小游戏机制；
+- 关闭后孩子仍可继续学习、得星，但不会获得新的小游戏机会；
+- 开启后每累计 5 颗幼儿园小星星，解锁 1 次小游戏机会；
+- 当前小游戏为本地前端 `接住小星星`：拖动篮子接星星、躲炸弹，完成后机会减 1；
+- `仅测试：增加 5 颗星` 是本地测试辅助按钮，方便快速验证解锁逻辑。
+
+### 系列进度
+
+- 小学二年级数学关卡显示：
+
+```text
+乘法意义系列 1/4
+生活应用系列 1/4
+```
+
+- 幼儿园活动页显示当前启蒙小关卡进度；
+- 进阶 STEM 关卡列表显示当前学科内第几关。
+
+### 语音和动画稳定性
+
+- 朗读开始、结束、失败都有页面提示；
+- 切换动画步骤时会先停止上一段朗读，减少画面和声音不同步；
+- 语音输入仍基于浏览器 Web Speech API，识别文字只进入输入框；
+- 用户点击发送后，语音识别出来的文字会和键盘输入一样进入 DeepSeek prompt；
+- 当前仍没有后端语音识别、后端 TTS、语音模型调用。
+
+### 本阶段验证结果
+
+后端：
+
+```text
+GET /api/health: Pass
+GET /api/llm/status: Pass, 当前读取 MODEL_NAME=deepseek-v4-pro
+POST /api/llm/ping: Pass
+POST /api/llm_chat: Pass, model_preference=flash 时 trace 显示 deepseek-v4-flash
+python tests\run_llm_regression.py: Pass
+failed_cases=none
+empty_reply=0
+mock_fallback=0
+history_aware_doudou_v1 appears in prompt_variant_counts
+```
+
+前端：
+
+```text
+npm run build: Pass
+frontend/dist/index.html: exists
+Frontend real click test completed: Yes
+Method used: Codex in-app Browser
+Model name check path result: Pass
+Grade 2 history-aware path result: Pass
+Grade 2 naturalness path result: Pass
+Kindergarten star game path result: Pass
+UI simplification path result: Pass
+```
+
+已知小问题：
+
+```text
+家长关闭小游戏后，幼儿园奖励面板功能上不会发放票券，但部分提示文案仍偏通用，后续可继续优化成更明确的“家长已关闭小游戏”。
+```
+
+当前仍不做数据库、登录、部署、后端语音识别、后端 TTS、真实视频生成、图片上传或新增年级学科。
+
+## 本阶段更新：网站封面页与本地启动说明
+
+### 网站封面页
+
+打开前端地址后会先进入网站封面页：
+
+```text
+http://localhost:5173/
+```
+
+封面页包含：
+
+```text
+产品名称：豆豆老师
+用途：让孩子用讲给豆豆听的方式，真正学懂知识
+副标题：启蒙认知 × 数理思维 × 费曼学习法
+主按钮：点击体验
+```
+
+点击 `点击体验` 后进入原有首页。原有首页、幼儿园启蒙、我想学数理、DeepSeek 对话、Pro / Flash 切换、家长控制、小游戏、学习记录、语音、动画讲解、报告、继续练习、推荐下一题和开发调试面板都继续保留。
+
+### Windows 11 本地启动方式
+
+电脑重启后，前端和后端不会自动运行。需要重新打开两个 PowerShell 终端分别启动。
+
+后端启动：
+
+```powershell
+cd E:\Research_project\AIIC\FM\backend
+.venv\Scripts\activate
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
+```
+
+后端验证：
+
+```powershell
+curl http://localhost:8000/api/health
+curl http://localhost:8000/api/llm/status
+```
+
+前端启动：
+
+```powershell
+cd E:\Research_project\AIIC\FM\frontend
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+浏览器访问：
+
+```text
+http://localhost:5173/
+```
+
+如果打不开 `http://localhost:5173/`，先检查：
+
+```text
+1. 后端 PowerShell 是否还在运行；
+2. 前端 PowerShell 是否还在运行；
+3. 后端端口是否是 8000；
+4. 前端端口是否是 5173；
+5. 终端是否有红色报错；
+6. 浏览器地址是否完整写成 http://localhost:5173/；
+7. 如果端口被占用，先关闭旧的 node/python 进程后重新启动。
+```
+
+### 本阶段验证清单
+
+```text
+Frontend real click test completed: Yes
+Method used: Codex in-app Browser
+Cover page path result: Pass
+Home regression result: Pass
+Kindergarten regression result: Pass
+Math DeepSeek regression result: Pass
+Model switch regression result: Pass
+npm run build: Pass
+frontend/dist/index.html: exists
+python tests\run_llm_regression.py: Pass
+failed_cases=none
+empty_reply=0
+fallback=0
+```
+

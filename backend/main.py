@@ -50,6 +50,7 @@ class MockChatRequest(BaseModel):
     stage: str
     use_llm: bool = False
     action: str = "send_message"
+    model_preference: str | None = None
 
 
 class MockEvaluateRequest(BaseModel):
@@ -57,6 +58,7 @@ class MockEvaluateRequest(BaseModel):
     messages: list[ChatMessage] = Field(default_factory=list)
     completed: bool = False
     use_llm: bool = False
+    model_preference: str | None = None
 
 
 class NextTaskRequest(BaseModel):
@@ -65,6 +67,7 @@ class NextTaskRequest(BaseModel):
 
 
 class LlmPingRequest(BaseModel):
+    model_preference: str | None = None
     message: str = "请用一句话回复：DeepSeek连接正常。"
 
 
@@ -130,7 +133,11 @@ def llm_ping(payload: LlmPingRequest | None = None):
         },
     ]
 
-    result = call_llm_debug(prompt_messages, temperature=1.0)
+    result = call_llm_debug(
+        prompt_messages,
+        temperature=1.0,
+        model_preference=payload.model_preference if payload else None,
+    )
     if not result.get("ok"):
         return {
             "status": "error",
@@ -256,6 +263,7 @@ def llm_chat(payload: MockChatRequest):
             messages=[message.model_dump() for message in payload.messages],
             stage=payload.stage,
             action=payload.action,
+            model_preference=payload.model_preference,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -294,6 +302,7 @@ def llm_evaluate(payload: MockEvaluateRequest):
         task_id=payload.task_id,
         messages=[message.model_dump() for message in payload.messages],
         completed=payload.completed,
+        model_preference=payload.model_preference,
     )
 
     if response is None:

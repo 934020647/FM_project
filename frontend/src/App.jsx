@@ -97,8 +97,15 @@ function AnimatedLesson({
   const isLast = stepIndex >= lessonSteps.length - 1
   const goToStep = (next) => {
     const bounded = Math.max(0, Math.min(next, lessonSteps.length - 1))
+    stopSpeaking()
     onStepChange(bounded)
-    if (autoReadEnabled) onSpeak?.(lessonSteps[bounded]?.text, { silentUnsupported: true })
+    if (autoReadEnabled) {
+      window.setTimeout(() => onSpeak?.(lessonSteps[bounded]?.text, { silentUnsupported: true }), 60)
+    }
+  }
+  const closeLesson = () => {
+    stopSpeaking()
+    onClose()
   }
 
   return (
@@ -132,7 +139,7 @@ function AnimatedLesson({
       <div className="chat-actions">
         <button type="button" className="secondary-button" onClick={() => goToStep(stepIndex - 1)} disabled={stepIndex === 0}>上一步</button>
         <button type="button" onClick={() => onSpeak?.(step.text)}>再听一遍</button>
-        <button type="button" onClick={() => (isLast ? onClose() : goToStep(stepIndex + 1))}>
+        <button type="button" onClick={() => (isLast ? closeLesson() : goToStep(stepIndex + 1))}>
           {isLast ? '我们回去试一试吧！' : '下一步'}
         </button>
       </div>
@@ -170,10 +177,21 @@ const mathLevelTitles = [
   '第 8 关：综合思考关',
 ]
 
+const getMathSeriesMeta = (index) => {
+  if (index < 4) {
+    return { title: '乘法意义系列', step: index + 1, total: 4 }
+  }
+  return { title: '生活应用系列', step: index - 3, total: 4 }
+}
+
 function App() {
-  const [view, setView] = useState('home')
+  const [view, setView] = useState('cover')
   const [showDebugPanel, setShowDebugPanel] = useState(false)
   const [showParentGuide, setShowParentGuide] = useState(false)
+  const [showLearningRecord, setShowLearningRecord] = useState(false)
+  const [showParentLock, setShowParentLock] = useState(false)
+  const [modelPreference, setModelPreference] = useState(() => localStorage.getItem('fm_model_preference') || 'pro')
+  const [gameEnabled, setGameEnabled] = useState(() => localStorage.getItem('fm_game_enabled') !== 'false')
 
   const [health, setHealth] = useState(null)
   const [healthLoading, setHealthLoading] = useState(false)
@@ -294,6 +312,14 @@ function App() {
   const latestAiMessage = [...chatMessages].reverse().find((message) => message.role === 'ai_student')
 
   useEffect(() => {
+    localStorage.setItem('fm_model_preference', modelPreference)
+  }, [modelPreference])
+
+  useEffect(() => {
+    localStorage.setItem('fm_game_enabled', String(gameEnabled))
+  }, [gameEnabled])
+
+  useEffect(() => {
     setReadSupported(isSpeechSynthesisSupported())
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
     setSpeechInputSupported(Boolean(SpeechRecognition))
@@ -355,14 +381,17 @@ function App() {
       ...options,
       onStart: () => {
         setMascotMood('speaking')
+        setReadMessage('正在读给你听。')
         options.onStart?.()
       },
       onEnd: () => {
         setMascotMood(previousMood === 'speaking' ? 'idle' : previousMood)
+        setReadMessage('朗读结束。')
         options.onEnd?.()
       },
       onError: () => {
         setMascotMood(previousMood === 'speaking' ? 'idle' : previousMood)
+        setReadMessage('朗读暂时失败，可以再点一次。')
         options.onError?.()
       },
     })
@@ -612,10 +641,10 @@ function App() {
     const activity = currentKindergartenActivity
     if (
       !activity
-      || kindergartenRewardedActivityId === activity.id
       || (kindergartenStep !== 'reward' && !kindergartenTransferFeedback?.correct)
     ) return
 
+    const alreadyCompleted = completedKindergartenIds.includes(activity.id)
     setKindergartenRewardedActivityId(activity.id)
     setKindergartenStep('reward')
     setKindergartenFeedback((current) => ({
@@ -624,9 +653,11 @@ function App() {
       message: `你教会豆豆啦！${activity.success}`,
       companionLine: '豆豆听懂啦！你得到一颗小星星。',
     }))
+    if (alreadyCompleted) return
+
     setKindergartenStars((currentStars) => {
       const nextStars = currentStars + 1
-      if (nextStars % 5 === 0) {
+      if (gameEnabled && nextStars % 5 === 0) {
         setGameTickets((tickets) => tickets + 1)
       }
       return nextStars
@@ -652,7 +683,7 @@ function App() {
 
   const handleAddKindergartenTestStars = () => {
     setKindergartenStars((starsCount) => starsCount + 5)
-    setGameTickets((tickets) => tickets + 1)
+    if (gameEnabled) setGameTickets((tickets) => tickets + 1)
   }
 
   const clearStarGameTimers = () => {
@@ -720,7 +751,7 @@ function App() {
   }
 
   const startStarGameRound = () => {
-    if (gameTickets <= 0 || gameRunningRef.current) return
+    if (!gameEnabled || gameTickets <= 0 || gameRunningRef.current) return
     clearStarGameTimers()
     setGameTickets((tickets) => Math.max(0, tickets - 1))
     setBasketX(50)
@@ -750,7 +781,7 @@ function App() {
   }
 
   const handleOpenStarGame = () => {
-    if (gameTickets <= 0) return
+    if (!gameEnabled || gameTickets <= 0) return
     setView('kindergartenGame')
     window.setTimeout(startStarGameRound, 80)
   }
@@ -956,6 +987,7 @@ function App() {
         task_id: selectedTask.id,
         stage: chatStage,
         messages: outgoingMessages.map((message) => ({ role: message.role, content: message.content })),
+        model_preference: modelPreference,
       })
       setChatMessages((messages) => [...messages, { role: 'ai_student', content: data.reply }])
       setMascotMood('speaking')
@@ -1079,6 +1111,7 @@ function App() {
       const data = await llmEvaluate({
         task_id: selectedTask.id,
         messages: chatMessages.map((message) => ({ role: message.role, content: message.content })),
+        model_preference: modelPreference,
       })
       setReport(data.report)
       setShowReport(true)
@@ -1200,8 +1233,65 @@ function App() {
     </div>
   )
 
+  const renderLearningRecordEntry = () => (
+    <section className="home-utility-row" aria-label="学习工具">
+      <button type="button" className="record-entry-card" onClick={() => setShowLearningRecord(true)}>
+        <span>📘</span>
+        <strong>学习记录</strong>
+        <small>已完成 {learningRecord.correctAnswers} 题 · 小星星 {kindergartenStars + stars} 颗</small>
+      </button>
+      <button type="button" className="record-entry-card parent-entry-card" onClick={() => setShowParentLock(true)}>
+        <span>🔒</span>
+        <strong>家长控制</strong>
+        <small>{gameEnabled ? '小游戏已开启' : '小游戏已关闭'} · {modelPreference === 'pro' ? 'Pro 模型' : 'Flash 模型'}</small>
+      </button>
+    </section>
+  )
+
+  const renderParentLockPanel = () => {
+    if (!showParentLock) return null
+    return (
+      <section className="modal-backdrop" aria-label="家长控制">
+        <div className="parent-lock-panel">
+          <div className="section-header">
+            <div>
+              <p className="stage">家长设置</p>
+              <h2>家长控制</h2>
+              <p>本地开发版设置只保存在当前浏览器。</p>
+            </div>
+            <button type="button" className="secondary-button" onClick={() => setShowParentLock(false)}>关闭</button>
+          </div>
+          <div className="parent-setting-row">
+            <div>
+              <strong>小游戏机制</strong>
+              <p>关闭后仍可学习和得星，但不会进入接星星小游戏。</p>
+            </div>
+            <button
+              type="button"
+              className={gameEnabled ? 'active-model' : 'secondary-button'}
+              onClick={() => setGameEnabled((enabled) => !enabled)}
+            >
+              {gameEnabled ? '已开启' : '已关闭'}
+            </button>
+          </div>
+          <div className="parent-setting-row">
+            <div>
+              <strong>DeepSeek 模型</strong>
+              <p>Pro 更重质量，Flash 更快；会影响讲题和诊断接口。</p>
+            </div>
+            <div className="model-switcher compact">
+              <button type="button" className={modelPreference === 'pro' ? 'active-model' : 'secondary-button'} onClick={() => setModelPreference('pro')}>Pro</button>
+              <button type="button" className={modelPreference === 'flash' ? 'active-model' : 'secondary-button'} onClick={() => setModelPreference('flash')}>Flash</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
   const renderLearningRecord = () => {
     const unlocked = learningRecord.correctAnswers >= RECORD_UNLOCK_COUNT
+    if (!showLearningRecord) return null
     return (
       <section className="assessment-panel personal-record-panel" aria-labelledby="record-title">
         <div>
@@ -1219,6 +1309,7 @@ function App() {
         <button type="button" className={unlocked ? '' : 'secondary-button'} disabled={!unlocked}>
           {unlocked ? '查看专项思维测评' : '继续学习，积累记录'}
         </button>
+        <button type="button" className="secondary-button" onClick={() => setShowLearningRecord(false)}>关闭</button>
       </section>
     )
   }
@@ -1236,6 +1327,23 @@ function App() {
               <p>检查后端、DeepSeek 配置和真实连接状态。</p>
             </div>
             <div className="debug-mode-pill">Smart Doudou Trace</div>
+          </div>
+          <div className="model-switcher" aria-label="DeepSeek model selector">
+            <span>模型模式</span>
+            <button
+              type="button"
+              className={modelPreference === 'pro' ? 'active-model' : 'secondary-button'}
+              onClick={() => setModelPreference('pro')}
+            >
+              高质量 Pro
+            </button>
+            <button
+              type="button"
+              className={modelPreference === 'flash' ? 'active-model' : 'secondary-button'}
+              onClick={() => setModelPreference('flash')}
+            >
+              快速 Flash
+            </button>
           </div>
           <div className="debug-actions">
             <button type="button" onClick={handleHealthCheck} disabled={healthLoading}>
@@ -1372,6 +1480,7 @@ function App() {
     const activity = currentKindergartenActivity
     const modeInfo = kindergartenModeInfo[kindergartenMode]
     const levelInfo = kindergartenLevelInfo[kindergartenLevel]
+    const kindergartenList = kindergartenActivities[kindergartenLevel]?.[kindergartenMode] || []
     if (!activity || !modeInfo || !levelInfo) return renderKindergartenHome()
 
     return (
@@ -1381,6 +1490,7 @@ function App() {
           <div>
             <p className="stage">{levelInfo.label} · {modeInfo.title}</p>
             <p className="breadcrumb-line">幼儿园启蒙 / {levelInfo.label} / {modeInfo.title}</p>
+            <p className="series-line">启蒙小关卡：第 {kindergartenIndex + 1}/{kindergartenList.length} 关</p>
             <h1 id="kindergarten-activity-title">{activity.prompt} <ReadButton text={activity.prompt} /></h1>
           </div>
           <div className="kindergarten-score compact"><span>⭐ {kindergartenStars}</span></div>
@@ -1625,10 +1735,10 @@ function App() {
           <>
             <NextStepHint text="下一步：选一个关卡" mood="curious" onSpeak={handleSpeak} />
             <div className="science-grid">
-              {currentStemActivities.map((activity) => (
+              {currentStemActivities.map((activity, index) => (
                 <article className="science-card science-level-card" key={activity.id}>
                   <span className="science-icon" aria-hidden="true">{activity.icon}</span>
-                  <p className="stage">{activity.topic}</p>
+                  <p className="stage">{activity.topic} · 第 {index + 1}/{currentStemActivities.length} 关</p>
                   <h3>{activity.levelTitle}</h3>
                   <p>{activity.scene} <ReadButton text={activity.scene} /></p>
                   <div className="task-meta">{activity.feynmanFocus.map((item) => <span key={item}>{item}</span>)}</div>
@@ -1790,6 +1900,7 @@ function App() {
             <article className="task-card" key={task.id}>
               <div className="task-meta">
                 <span>第 {index + 1} 关</span>
+                <span>{getMathSeriesMeta(index).title} {getMathSeriesMeta(index).step}/{getMathSeriesMeta(index).total}</span>
                 <span>{task.knowledge_point}</span>
                 <span>{task.difficulty}</span>
               </div>
@@ -2195,12 +2306,45 @@ function App() {
     </section>
   )
 
+  const renderCoverPage = () => (
+    <section className="cover-page" aria-labelledby="cover-title">
+      <div className="cover-stars" aria-hidden="true">
+        <span>⭐</span>
+        <span>✨</span>
+        <span>🌟</span>
+      </div>
+      <div className="cover-copy">
+        <p className="cover-kicker">启蒙认知 × 数理思维 × 费曼学习法</p>
+        <h1 id="cover-title">豆豆老师</h1>
+        <p className="cover-subtitle">让孩子用讲给豆豆听的方式，真正学懂知识</p>
+        <button type="button" className="cover-start-button" onClick={() => setView('home')}>
+          点击体验
+        </button>
+      </div>
+      <div className="cover-mascot-wrap">
+        <DoudouMascot
+          mood="happy"
+          speech="嗨！我是豆豆老师，点一下就开始啦！"
+          size="cover"
+          onSpeak={() => handleSpeak('嗨！我是豆豆老师，点一下就开始啦！')}
+        />
+        <div className="cover-bubble one" aria-hidden="true">🎈</div>
+        <div className="cover-bubble two" aria-hidden="true">📚</div>
+        <div className="cover-bubble three" aria-hidden="true">🧮</div>
+      </div>
+    </section>
+  )
+
   return (
-    <main className="app-shell">
+    <main className={view === 'cover' ? 'app-shell cover-shell' : 'app-shell'}>
+      {view !== 'cover' && (
       <header className="top-bar">
         <div className="brand-mark"><span aria-hidden="true">🌟</span><strong>小老师 AI</strong></div>
         <p>幼儿园启蒙 · 学进阶数理 · 本地学习版</p>
       </header>
+      )}
+
+      {view === 'cover' && renderCoverPage()}
 
       {view === 'home' && (
         <>
@@ -2253,7 +2397,9 @@ function App() {
               {health && <p className="soft-note">后端连接正常，可以开始学习啦。</p>}
             </div>
           </section>
+          {renderLearningRecordEntry()}
           {renderLearningRecord()}
+          {renderParentLockPanel()}
           {renderHomeDebugPanel()}
         </>
       )}

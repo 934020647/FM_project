@@ -5,7 +5,7 @@ from services.evaluation_service import build_mock_evaluation_report
 from services.task_service import find_task
 
 
-def build_llm_evaluation_report(task_id, messages, completed):
+def build_llm_evaluation_report(task_id, messages, completed, model_preference=None):
     task = find_task(task_id)
     if task is None:
         return None
@@ -17,6 +17,7 @@ def build_llm_evaluation_report(task_id, messages, completed):
             _build_summary_messages(task, messages, base_report),
             temperature=1.0,
             max_tokens=320,
+            model_preference=model_preference,
         )
         report = _merge_llm_summary(base_report, raw_content)
         return {
@@ -29,6 +30,7 @@ def build_llm_evaluation_report(task_id, messages, completed):
                 _build_retry_summary_messages(task),
                 temperature=1.0,
                 max_tokens=240,
+                model_preference=model_preference,
             )
             return {
                 "report": base_report,

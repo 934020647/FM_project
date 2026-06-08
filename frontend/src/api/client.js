@@ -99,7 +99,10 @@ export async function pingLlm(message = '请用一句话回复：DeepSeek 连接
   const response = await fetch(`${API_BASE_URL}/api/llm/ping`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({
+      message,
+      model_preference: arguments[1] || localStorage.getItem('fm_model_preference') || undefined,
+    }),
   })
   return parseJsonResponse(response, 'DeepSeek 连接测试接口返回异常')
 }
